@@ -96,7 +96,7 @@ export function generateShopInventory(seed, stageId, options = {}) {
             category.id === "legendary" && item.grade === "superlegendary")))
         .filter((item) => !selectedIds.has(item.id) && (category.id === "medicine" || Number.isFinite(shopPrice(item, category))))
     })).filter((entry) => entry.pool.length > 0);
-    if (!available.length) throw new Error("商店可用商品不足 7 件");
+    if (!available.length) throw new Error(`商店可用商品不足 ${SHOP_RULES.slots} 件`);
     const totalWeight = available.reduce((sum, entry) => sum + entry.category.weight, 0);
     let roll = random() * totalWeight;
     const { category, pool } = available.find((entry) => (roll -= entry.category.weight) < 0) ?? available.at(-1);

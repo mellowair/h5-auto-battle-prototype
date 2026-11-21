@@ -151,6 +151,20 @@ test("slot machine defeat restores prebattle HP and clears essence without Game 
   for (const id of campaign.partyIds) assert.equal(campaign.partyStates[id].currentHp, originalHp[id]);
 });
 
+test("Hakari copies 80 percent of the hero and partner panel, excluding the third member", () => {
+  const campaign = slotFixture([.99, 0]);
+  assert.ok(recruitPartyMember(campaign, "gojo", "prison"));
+  resolveSlotMachineChoice(campaign, "slot_all_in");
+  assert.equal(resolveSlotMachineChoice(campaign, "slot_roll").outcome, "loss");
+  resolveSlotMachineChoice(campaign, "slot_fight");
+  const { roster } = prepareBattle(campaign);
+  const members = roster.filter((unit) => unit.team === "ally" && !unit.summonerId);
+  assert.equal(members.length, 3);
+  const hakari = roster.find((unit) => unit.id === "hakari");
+  for (const stat of ["maxHp", "atk", "def", "spd"])
+    assert.equal(hakari[stat], Math.max(1, Math.floor((members[0][stat] + members[1][stat]) * .8)), stat);
+});
+
 test("Hakari victory refunds a lost stake once and grants the extra 100 essence", () => {
   for (const [rolls, bet, expectedRefund, expectedTotal] of [
     [[.99, 0], 40, 40, 140],

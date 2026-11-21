@@ -81,6 +81,20 @@ test("undying prevents one fatal hit while leaving non-lifesteal action healing 
   assert.ok(eren.currentHp > 1);
 });
 
+test("undying triggers once per battle and a second lethal hit can defeat its holder", () => {
+  const config = [unit("hero", "ally", { currentHp: 40, extraPassiveSkillIds: ["undying-subspecies"] }),
+    unit("foe", "enemy", { atk: 1000 })];
+  const state = initializeBattle(config);
+  state.round = 2;
+  const [hero, foe] = state.characters;
+  assert.equal(executeAttack(state, foe, hero, () => .99).trialDamage.undyingTriggered, true);
+  assert.equal(hero.currentHp, 1);
+  assert.equal(hero.undyingActionHealUntilRound, 4);
+  assert.equal(executeAttack(state, foe, hero, () => .99).trialDamage.undyingTriggered, false);
+  assert.equal(hero.currentHp, 0);
+  assert.equal(initializeBattle(config).characters[0].undyingUsed, false);
+});
+
 test("capsule restores HP only after an actual campfire skill upgrade", () => {
   const naruto = STARTING_CHARACTERS.find((entry) => entry.id === "naruto");
   const run = createRunCharacterState(naruto);

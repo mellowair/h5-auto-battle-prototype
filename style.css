@@ -36,13 +36,14 @@ button { font: inherit; }
 .shop-balance { display: inline-block; margin: 2px 0 5px; padding: 4px 9px; background: #49323a; border: 2px solid #d7a568; border-radius: 4px; font-weight: bold; }
 .shop-slots { position: relative; width: 100%; aspect-ratio: 1672 / 940; background: #8e2e31 url("assets/shop/shop-background.png") center / 100% 100% no-repeat; image-rendering: pixelated; overflow: hidden; }
 .shop-slot { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; width: clamp(48px, 12%, 76px); min-height: 54px; padding: 2px; border: 0; color: #fff1c9; background: transparent; cursor: pointer; transform: translate(-50%, -50%); filter: drop-shadow(2px 3px 1px #2c1725); }
-.shop-slot:nth-child(1) { left: 19%; top: 30%; }
-.shop-slot:nth-child(2) { left: 50%; top: 30%; }
-.shop-slot:nth-child(3) { left: 81%; top: 30%; }
-.shop-slot:nth-child(4) { left: 12%; top: 72%; }
-.shop-slot:nth-child(5) { left: 37%; top: 72%; }
-.shop-slot:nth-child(6) { left: 63%; top: 72%; }
-.shop-slot:nth-child(7) { left: 88%; top: 72%; }
+.shop-slot:nth-child(1) { left: 12%; top: 30%; }
+.shop-slot:nth-child(2) { left: 37%; top: 30%; }
+.shop-slot:nth-child(3) { left: 63%; top: 30%; }
+.shop-slot:nth-child(4) { left: 88%; top: 30%; }
+.shop-slot:nth-child(5) { left: 12%; top: 72%; }
+.shop-slot:nth-child(6) { left: 37%; top: 72%; }
+.shop-slot:nth-child(7) { left: 63%; top: 72%; }
+.shop-slot:nth-child(8) { left: 88%; top: 72%; }
 .shop-slot img { display: block; width: min(100%, 66px); height: clamp(37px, 8vw, 64px); object-fit: contain; image-rendering: pixelated; }
 .shop-slot-price { display: block; min-width: 45px; padding: 1px 3px; color: #ffe5a5; background: #402934; border: 1px solid #d8a45d; font-size: 10px; font-weight: 900; line-height: 1.2; text-align: center; white-space: nowrap; }
 .shop-slot:hover, .shop-slot:focus-visible { scale: 1.08; outline: 2px solid #ffe5a5; outline-offset: 2px; }

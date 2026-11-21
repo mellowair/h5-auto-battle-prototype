@@ -1,6 +1,6 @@
 // Shop balance and item definitions live here.
 export const SHOP_RULES = Object.freeze({
-  targetNodes: 2, minimumNodesBetweenShops: 3, slots: 7,
+  targetNodes: 2, minimumNodesBetweenShops: 3, slots: 8,
   essence: Object.freeze({ normal: 2, elite: 4, boss: 7 }),
   specialEssence: Object.freeze({ dina: 4, arima: 4, six_ear: 4, gilgamesh: 7 }),
   medicinePriceByStage: Object.freeze({ 1: 1, 2: 2, 3: 3, 4: 4 }),

@@ -43,7 +43,7 @@ test("each seeded stage map has exactly two shops on shorter lanes with legal pa
   }
 });
 
-test("seven independent slots are deterministic and obey stage medicine prices", () => {
+test("eight independent slots are deterministic and obey stage medicine prices", () => {
   for (const stageId of [1, 2, 3]) {
     const a = generateShopInventory("fixed-map:shop-1", stageId);
     assert.deepEqual(a, generateShopInventory("fixed-map:shop-1", stageId));
@@ -57,12 +57,12 @@ test("seven independent slots are deterministic and obey stage medicine prices",
   }
 });
 
-test("one hundred shop rolls each contain seven distinct item IDs, even when a category runs out", () => {
+test("one hundred shop rolls each contain eight distinct item IDs, even when a category runs out", () => {
   let newBookSeen = false;
   for (const stageId of [1, 2, 3]) for (let seed = 0; seed < 100; seed += 1) {
     const slots = generateShopInventory(`unique:${seed}`, stageId);
-    assert.equal(slots.length, 7);
-    assert.equal(new Set(slots.map((slot) => slot.itemId)).size, 7);
+    assert.equal(slots.length, 8);
+    assert.equal(new Set(slots.map((slot) => slot.itemId)).size, 8);
     assert.ok(slots.every((slot) => slot.available && slot.itemId));
     newBookSeen ||= slots.some((slot) => ["mirror_flower_book", "byakugan_book"].includes(slot.itemId) && slot.price === 30);
   }
@@ -74,7 +74,7 @@ test("one hundred shop rolls each contain seven distinct item IDs, even when a c
 });
 
 test("shop category weights split higher treasures into rare and legendary pools", () => {
-  assert.equal(SHOP_RULES.slots, 7);
+  assert.equal(SHOP_RULES.slots, 8);
   assert.deepEqual(Object.fromEntries(SHOP_RULES.categories.map(({ id, weight }) => [id, weight])),
     { common: 30, medicine: 30, rare: 10, legendary: 10, book: 20 });
   const stock = SHOP_RULES.categories;

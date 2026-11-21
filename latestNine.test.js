@@ -179,8 +179,8 @@ test("shop uses separate common, rare and legendary pools and VIP prices refresh
     { common: 30, medicine: 30, rare: 10, legendary: 10, book: 20 });
   for (let i = 0; i < 100; i += 1) {
     const slots = generateShopInventory(`latest-${i}`, 2);
-    assert.equal(slots.length, 7);
-    assert.equal(new Set(slots.map((slot) => slot.itemId)).size, 7);
+    assert.equal(slots.length, 8);
+    assert.equal(new Set(slots.map((slot) => slot.itemId)).size, 8);
     for (const slot of slots.filter((entry) => ["common", "rare", "legendary"].includes(entry.categoryId)))
       assert.ok(TREASURE_DATA[slot.itemId]?.grade === slot.categoryId ||
         slot.categoryId === "legendary" && TREASURE_DATA[slot.itemId]?.grade === "superlegendary" ||
