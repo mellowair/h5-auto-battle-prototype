@@ -220,7 +220,7 @@ export const SKILL_DATA = {
     maxLevel: 1, levels: { 1: {} },
   },
   "boros-cosmic-overlord": {
-    id: "boros-cosmic-overlord", name: "宇宙霸主", type: "passive", description: "阶段一减伤；阶段二每个完整回合速度+10；阶段三入场强化攻击和速度并获得10%吸血，此后每个完整回合攻击+30。",
+    id: "boros-cosmic-overlord", name: "宇宙霸主", type: "passive", description: "阶段一减伤；阶段二每个完整回合速度+10；阶段三入场强化攻击和速度并获得5%吸血，此后每个完整回合攻击+30。",
     maxLevel: 1, levels: { 1: {} },
   },
   "gilgamesh-enuma-elish": {

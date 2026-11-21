@@ -529,13 +529,13 @@ export function prepareBattle(campaign) {
   });
   campaign.nextAttackMultiplier = 1;
   if (battle.slotMachine) {
-    // Hakari copies only the hero and first partner, then takes 80% of that panel.
+    // Hakari copies only the hero and first partner, then takes 70% of that panel.
     const wagerMembers = allies.slice(0, 2);
     battle.enemyBaseStats.hakari = {
-      hp: campaign.localTestStoryFlow ? 1 : Math.max(1, Math.floor(wagerMembers.reduce((sum, unit) => sum + unit.maxHp, 0) * .8)),
-      atk: Math.floor(wagerMembers.reduce((sum, unit) => sum + unit.atk, 0) * .8),
-      def: Math.floor(wagerMembers.reduce((sum, unit) => sum + unit.def, 0) * .8),
-      spd: Math.floor(wagerMembers.reduce((sum, unit) => sum + unit.spd, 0) * .8),
+      hp: campaign.localTestStoryFlow ? 1 : Math.max(1, Math.floor(wagerMembers.reduce((sum, unit) => sum + unit.maxHp, 0) * .7)),
+      atk: Math.floor(wagerMembers.reduce((sum, unit) => sum + unit.atk, 0) * .7),
+      def: Math.floor(wagerMembers.reduce((sum, unit) => sum + unit.def, 0) * .7),
+      spd: Math.floor(wagerMembers.reduce((sum, unit) => sum + unit.spd, 0) * .7),
     };
   }
   const enemies = battle.enemies.map((enemyId) => {
@@ -759,7 +759,7 @@ export function resolveSlotMachineChoice(campaign, choiceId) {
     campaign.challengeHpSnapshot = Object.fromEntries(campaign.partyIds.map((id) => [id, campaign.partyStates[id].currentHp]));
     const stats = Object.fromEntries(["maxHp", "atk", "def", "spd"].map((stat) => [stat,
       Math.floor(campaign.partyIds.slice(0, 2).reduce((sum, id) =>
-        sum + Math.max(0, campaign.partyStates[id]?.[stat] ?? 0), 0) * .8)]));
+        sum + Math.max(0, campaign.partyStates[id]?.[stat] ?? 0), 0) * .7)]));
     campaign.currentBattle = { id: `slot-machine:${record.sourceId}`, type: "event", slotMachine: true,
       number: ++campaign.battleNumber, step: campaign.step, stageStep: campaign.stageStep,
       title: "秤金次", location: "老虎机", enemies: ["hakari"], enemyNames: { hakari: "秤金次" },

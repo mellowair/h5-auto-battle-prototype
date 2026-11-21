@@ -141,9 +141,9 @@ test("slot machine defeat restores prebattle HP and clears essence without Game 
   campaign.nextAttackMultiplier = 1.25;
   const prepared = prepareBattle(campaign);
   assert.equal(prepared.roster.find((unit) => unit.id === "hakari").maxHp,
-    Math.floor(campaign.partyIds.slice(0, 2).reduce((total, id) => total + campaign.partyStates[id].maxHp, 0) * .8));
+    Math.floor(campaign.partyIds.slice(0, 2).reduce((total, id) => total + campaign.partyStates[id].maxHp, 0) * .7));
   assert.equal(prepared.roster.find((unit) => unit.id === "hakari").atk,
-    Math.floor(prepared.roster.filter((unit) => unit.team === "ally").slice(0, 2).reduce((total, unit) => total + unit.atk, 0) * .8));
+    Math.floor(prepared.roster.filter((unit) => unit.team === "ally").slice(0, 2).reduce((total, unit) => total + unit.atk, 0) * .7));
   const transition = finishBattle(campaign, "defeat", 0, [], prepared.roster.map((unit) =>
     unit.team === "ally" ? { ...unit, currentHp: 0 } : unit));
   assert.deepEqual(transition, { status: "route", next: "slot_machine_failed" });
@@ -151,7 +151,7 @@ test("slot machine defeat restores prebattle HP and clears essence without Game 
   for (const id of campaign.partyIds) assert.equal(campaign.partyStates[id].currentHp, originalHp[id]);
 });
 
-test("Hakari copies 80 percent of the hero and partner panel, excluding the third member", () => {
+test("Hakari copies 70 percent of the hero and partner panel, excluding the third member", () => {
   const campaign = slotFixture([.99, 0]);
   assert.ok(recruitPartyMember(campaign, "gojo", "prison"));
   resolveSlotMachineChoice(campaign, "slot_all_in");
@@ -162,7 +162,7 @@ test("Hakari copies 80 percent of the hero and partner panel, excluding the thir
   assert.equal(members.length, 3);
   const hakari = roster.find((unit) => unit.id === "hakari");
   for (const stat of ["maxHp", "atk", "def", "spd"])
-    assert.equal(hakari[stat], Math.max(1, Math.floor((members[0][stat] + members[1][stat]) * .8)), stat);
+    assert.equal(hakari[stat], Math.max(1, Math.floor((members[0][stat] + members[1][stat]) * .7)), stat);
 });
 
 test("Hakari victory refunds a lost stake once and grants the extra 100 essence", () => {
@@ -220,7 +220,7 @@ test("Hakari battle with Gojo cannot lock synchronous battle startup", () => {
   const hakari = prepared.roster.find((unit) => unit.id === "hakari");
   const pair = prepared.roster.filter((unit) => unit.team === "ally").slice(0, 2);
   for (const stat of ["maxHp", "atk", "def", "spd"])
-    assert.equal(hakari[stat], Math.floor(pair.reduce((total, unit) => total + unit[stat], 0) * .8));
+    assert.equal(hakari[stat], Math.floor(pair.reduce((total, unit) => total + unit[stat], 0) * .7));
   const result = simulateBattle(prepared.roster, () => .99, prepared.combatOptions);
   assert.equal(result.outcome, "defeat");
   assert.ok(result.rounds <= 81);
