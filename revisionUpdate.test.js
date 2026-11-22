@@ -38,26 +38,27 @@ test("White Kaneki dodge doubles only below forty percent and direct skill bonus
   assert.ok(Math.abs(getSkillDodgeChance({ spd: 0, ...modifiers }) - (.02 / 3 + .05)) < 1e-12);
 });
 
-test("Armament Haki heals from HP damage after its true-damage normal hit", () => {
+test("Armament Haki heals from normal HP damage and adds true damage", () => {
   const state = initializeBattle([unit("hero", "ally", { currentHp: 500,
     extraPassiveSkillIds: ["armament-haki"] }), unit("foe", "enemy", { def: 1000 })]);
   state.round = 1;
   const [hero, foe] = state.characters;
   const hit = executeAttack(state, hero, foe, () => .99);
   assert.equal(hit.armamentTrueDamage, true);
-  assert.equal(hit.actualDamage, 110);
-  assert.equal(hit.armamentHeal, 11);
-  assert.equal(hero.currentHp, 511);
+  assert.ok(hit.actualDamage > 0);
+  assert.equal(hit.extraTrueDamage.requested, Math.floor(hit.actualDamage * .1));
+  assert.equal(hit.armamentHeal, Math.floor(hit.actualDamage * .1));
+  assert.equal(hero.currentHp, 500 + hit.armamentHeal);
 });
 
-test("Heavenly Restriction damage reduction uses four punches and protects against later hits", () => {
+test("Heavenly Restriction no longer reduces incoming damage after four punches", () => {
   const target = unit("hero", "ally", { def: 0, heavenlyDamageReduction: true });
   const attacker = unit("foe", "enemy", { atk: 200 });
   const state = initializeBattle([attacker, target]);
   state.round = 1;
   state.characters[1].heavenlyDamageReduction = true;
   const hit = executeAttack(state, state.characters[0], state.characters[1], () => .99);
-  assert.equal(hit.actualDamage, 180);
+  assert.equal(hit.actualDamage, 200);
 });
 
 test("each Journey West summon kill grants its level-gated permanent growth to Tang", () => {

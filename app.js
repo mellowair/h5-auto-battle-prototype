@@ -1240,22 +1240,10 @@ function renderAllyStatusIcons() {
         image: unit.asset, tone: "buff",
         description: `九尾鸣人本场剩余 ${cloneCount} 个查克拉影分身；友方单次受伤超过 400 时有 40% 概率消耗 1 个分身，使该次伤害降低 50%；分身超过 10 个时鸣人减伤 15%。` });
     }
-    if (unit.extraPassiveSkillIds?.includes("iron-bell")) {
-      statuses.push({ id: `iron-bell-${unit.id}`, name: `${unit.name} · 金钟罩铁布衫`,
-        image: "assets/shop/skill-book.png", tone: "buff",
-        description: SKILL_DATA["iron-bell"].description });
-    }
-    for (const id of ["armament-haki", "heavenly-restriction-book", "undying-subspecies", "brick-force", "three-teachers", "daily-progress", "apocalypse-knight", "eight-gates", "mirror-flower", "byakugan", "hakari-book"])
-      if (unit.extraPassiveSkillIds?.includes(id)) statuses.push({ id: `${id}-${unit.id}`,
-        name: `${unit.name} · ${SKILL_DATA[id].name}${id === "apocalypse-knight" ? ` Lv.${unit.apocalypseKnightLevel ?? 1}` : id === "three-teachers" ? `：ATK +${unit.teacherAttackGained ?? 0}` : id === "hakari-book" && unit.hakariBookRoll ? ` · ${unit.hakariBookRoll} 点` : ""}`, image: "assets/shop/skill-book.png", tone: "buff",
-        description: id === "three-teachers" ? `${SKILL_DATA[id].description} 本场累计 ATK +${unit.teacherAttackGained ?? 0}。` : id === "hakari-book" && unit.hakariBookRoll ? `${SKILL_DATA[id].description} 本场掷出 ${unit.hakariBookRoll} 点。` : SKILL_DATA[id].description });
     if (unit.id === "might-guy") statuses.push({ id: "might-guy-state", name: unit.nightGuyActive ? "夜凯模式" : "苍蓝野兽",
       image: unit.nightGuyActive ? unit.animations?.nightPassive?.frames?.cast : unit.asset, tone: "buff", description: unit.nightGuyActive
-        ? `已开启八门遁甲：最大 HP +500、ATK +500、DEF +100；每次攻击自损 1% 最大 HP 并附加灼烧。当前 SPD ${unit.spd}，超过敌方最高 SPD 的三倍后每回合行动三次。`
-        : `每回合 SPD +100，最高 800；达到 800 后攻击无视目标 50% DEF。` });
-    if (unit.heavenlyDamageReduction) statuses.push({ id: `heavenly-fortitude-${unit.id}`,
-      name: `${unit.name} · 四拳减伤`, image: "assets/shop/heavenly-restriction-effect.png", tone: "buff",
-      description: "累计出拳四次后，本场受到伤害减少 10%。" });
+        ? `已开启八门遁甲：最大 HP +500、ATK +600、DEF +100；每次攻击自损 1% 最大 HP 并附加灼烧。当前 SPD ${unit.spd}，超过敌方最高 SPD 的三倍后每回合行动三次。`
+        : `每回合 SPD +100，最高 800；达到 800 后攻击以 ATK＋SPD×0.5 为基数，并无视目标 20% DEF。` });
     if (unit.extraPassiveSkillIds?.includes("undying-subspecies") &&
         (unit.undyingActionHealUntilRound ?? 0) >= battleStatusState.currentRound && unit.undyingUsed)
       statuses.push({ id: `undying-heal-block-${unit.id}`, name: `${unit.name} · 吸血减半`,
@@ -2882,13 +2870,6 @@ function playEvent(event, finish) {
     renderAllyStatusIcons();
     return finish();
   }
-  if (event.type === "heavenly-fortitude") {
-    const unit = viewState.characters.find((entry) => entry.id === event.attackerId);
-    if (unit) unit.heavenlyDamageReduction = true;
-    renderAllyStatusIcons();
-    addLog(`<b>${unit?.name ?? "角色"}</b> 累计出拳四次，本场受到伤害减少 10%。`, "log-skill");
-    return finish();
-  }
   if (event.type === "heavenly-rest") {
     const unit = viewState.characters.find((entry) => entry.id === event.attackerId);
     if (unit) unit.heavenlyRestPending = false;
@@ -3516,7 +3497,7 @@ function playEvent(event, finish) {
     const speedBeforeSettlement = campaign.runCharacterState?.spd ?? 0;
     const completedBattle = campaign.currentBattle;
     const transition = finishBattle(campaign, pendingResult.outcome, player.currentHp, pendingResult.events, pendingResult.finalCharacters);
-    recordBossLeaderboardScore(campaign, completedBattle, pendingResult);
+    recordBossLeaderboardScore(campaign, completedBattle, pendingResult, transition);
     if (!transition) return finish();
     if (campaign.lastEssenceReward?.amount) addLog(`精华 +${campaign.lastEssenceReward.amount} · 当前 ×${campaign.essence}`, "log-win");
     if (campaign.lastHakariBookEssence) addLog(`坐杀搏徒 6 点奖励：精华 +${campaign.lastHakariBookEssence}。`, "log-win");
@@ -3858,7 +3839,8 @@ function playEvent(event, finish) {
   const isErenWarhammer = presentationId === "eren" && attacker.evolutionPhase === 2 && event.skillId === "eren-warhammer";
   const isShinHammer = attacker.id === "shin" && event.skillId === "shin-strike";
   const isDefaultFrontApproach = attacker.team === "enemy" && attacker.row === "front" && !event.skilled && !isBorosPunch && !isKiraPunch;
-  const isMelee = !isDarknessSever && !isErenWarhammer && !isShinHammer && ((event.attackType === "melee" && !(attacker.team === "enemy" && attacker.row === "back")) || isDefaultFrontApproach);
+  const isHeavenlyCombo = !event.skilled && event.segmentCount > 1 && attacker.extraPassiveSkillIds?.includes("heavenly-restriction-book");
+  const isMelee = !isDarknessSever && !isErenWarhammer && !isShinHammer && ((event.attackType === "melee" && !(attacker.team === "enemy" && attacker.row === "back")) || isDefaultFrontApproach || isHeavenlyCombo);
   const actionTiming = isMelee ? timings.melee : event.attackType === "magic" ? timings.magic : timings.ranged;
   const skillAnimationName = event.skilled ? attacker.skillAnimationMap?.[event.skillId] : null;
   const skillAnimationFrames = skillAnimationName ? animationFrameNames(attacker, skillAnimationName) : [];
@@ -3895,7 +3877,7 @@ function playEvent(event, finish) {
   const dashMoveMs = dashTimeline?.moveMs ?? 450;
   const dashHoldMs = dashTimeline?.holdMs ?? 270;
   const dashReturnMs = dashTimeline?.returnMs ?? actionTiming.recoveryMs;
-  const isTojiCombo = isMelee && attacker.id === "toji" && event.segmentCount > 1;
+  const isTojiCombo = isMelee && (attacker.id === "toji" || isHeavenlyCombo) && event.segmentCount > 1;
   const tojiFirst = isTojiCombo && event.segmentIndex === 1;
   const tojiLast = isTojiCombo && (event.segmentIndex === event.segmentCount || event.targetDied);
   const tojiRushMs = 430;
@@ -4040,7 +4022,10 @@ function playEvent(event, finish) {
           sourceEl.classList.remove("is-toji-approaching", "is-melee-running");
           sourceEl.classList.add("is-toji-at-target");
           stopSpriteFrameCycle(sourceEl);
-          showFighterFrame(sourceEl, attacker, "meleeAttack", "punch_1");
+          if (isHeavenlyCombo) {
+            const pose = attacker.attackAnimation ?? "meleeAttack";
+            showFighterFrame(sourceEl, attacker, pose, animationFrameNames(attacker, pose)[0]);
+          } else showFighterFrame(sourceEl, attacker, "meleeAttack", "punch_1");
           animationStageTimer = null;
         }, scaled(tojiRushMs));
       }
@@ -4359,7 +4344,11 @@ function playEvent(event, finish) {
       } else if (isTojiCombo) {
         stopSpriteFrameCycle(sourceEl);
         sourceEl.classList.add("is-toji-at-target", "is-punching");
-        showFighterFrame(sourceEl, attacker, "meleeAttack", "punch_2");
+        if (isHeavenlyCombo) {
+          const pose = attacker.attackAnimation ?? "meleeAttack";
+          const frames = animationFrameNames(attacker, pose);
+          showFighterFrame(sourceEl, attacker, pose, frames.at(-1));
+        } else showFighterFrame(sourceEl, attacker, "meleeAttack", "punch_2");
       } else if (isQuanxiStrike || authoredDash || isKanekiPredator || isKanekiNormal) {
         // These two actions are fully staged before the precomputed hit event.
       } else if (isCloneTechnique || isErenSkill) {

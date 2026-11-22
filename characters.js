@@ -289,7 +289,7 @@ export const STARTING_CHARACTERS = [
     ] },
   {
     id: "eren", name: "艾伦", team: "ally", role: "调查兵", row: "front", position: "front",
-    hp: 1900, atk: 140, def: 90, spd: 50, baseStats: { maxHp: 1900, atk: 140, def: 90, spd: 50, critRate: 0.05, critMultiplier: 1.5 },
+    hp: 2100, atk: 140, def: 100, spd: 50, baseStats: { maxHp: 2100, atk: 140, def: 100, spd: 50, critRate: 0.05, critMultiplier: 1.5 },
     activeSkills: ["eren-free-will", "eren-tatakae"], passiveSkillId: "eren-2000-years", skill: null, attackType: "melee", deathPose: "cute-flop",
     asset: "assets/eren-v1/idle.png", rosterOrder: 0, entryPose: "steady",
     skillAnimationMap: { "eren-free-will": "skill1", "eren-tatakae": "skill2" },

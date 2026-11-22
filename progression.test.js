@@ -35,7 +35,7 @@ test("requested first-stage hero and existing enemy baseline stats are explicit"
   assert.deepEqual([guard.hp, guard.atk, guard.def, guard.spd], [500, 60, 40, 30]);
   assert.deepEqual([mage.hp, mage.atk, mage.def, mage.spd], [400, 70, 20, 30]);
   const eren = STARTING_CHARACTERS.find((character) => character.id === "eren");
-  assert.deepEqual([eren.baseStats.maxHp, eren.baseStats.atk, eren.baseStats.def, eren.baseStats.spd], [1900, 140, 90, 50]);
+  assert.deepEqual([eren.baseStats.maxHp, eren.baseStats.atk, eren.baseStats.def, eren.baseStats.spd], [2100, 140, 100, 50]);
   assert.deepEqual(eren.activeSkills, ["eren-free-will", "eren-tatakae"]);
   assert.equal(eren.passiveSkillId, "eren-2000-years");
   assert.deepEqual([SKILL_DATA[eren.passiveSkillId].type, SKILL_DATA[eren.activeSkills[0]].type, SKILL_DATA[eren.activeSkills[1]].type], ["passive", "active", "active"]);
@@ -555,7 +555,7 @@ test("sea beyond uses three percentage sacrifice tiers and random stat rewards, 
  let rollIndex=0; const rolls=[0,0.34,0.67];
  const source="sea-chain", rec=createAdventureEventResult(eren,source,"sea_beyond",()=>rolls[rollIndex++]);
  assert.equal(rec.data.phase,"intro"); assert.equal(rec.data.tiers.length,3);
- assert.equal(rec.data.startingMaxHp,1900);
+ assert.equal(rec.data.startingMaxHp,2100);
  assert.deepEqual(rec.data.tiers.map(tier=>tier.hpLossFraction),[0.2,0.3,0.4]);
  assert.deepEqual(rec.data.tiers.map(({rewardStat,rewardAmount})=>({stat:rewardStat,amount:rewardAmount})),[
    {stat:"atk",amount:30},{stat:"def",amount:60},{stat:"spd",amount:100},
@@ -575,9 +575,9 @@ test("sea beyond uses three percentage sacrifice tiers and random stat rewards, 
  assert.equal(resolveAdventureEvent(eren,source,"sea_sacrifice").status,"pending");
  assert.equal(eren.maxHp,initialMax,"intermediate selections do not apply effects before results are shown");
  const completed=resolveAdventureEvent(eren,source,"sea_finish");
- assert.equal(completed.status,"completed"); assert.equal(completed.result.hpLoss,950); assert.equal(completed.result.hpLossPercent,50);
+ assert.equal(completed.status,"completed"); assert.equal(completed.result.hpLoss,1050); assert.equal(completed.result.hpLossPercent,50);
  assert.deepEqual(completed.result.gains,[{stat:"atk",amount:30},{stat:"def",amount:60}]);
- assert.equal(eren.maxHp,initialMax-950); assert.equal(eren.currentHp,initialMax-950);
+ assert.equal(eren.maxHp,initialMax-1050); assert.equal(eren.currentHp,initialMax-1050);
  assert.equal(eren.atk,initialAtk+30); assert.equal(eren.def,initialDef+60,"the legacy extra Eren DEF reward is removed"); assert.equal(eren.spd,initialSpd);
  assert.equal(resolveAdventureEvent(eren,source,"sea_sacrifice"),false,"completed chains cannot be claimed twice");
  assert.equal(rec.data.tiers.length,3);

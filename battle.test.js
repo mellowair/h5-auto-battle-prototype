@@ -275,7 +275,7 @@ test("Eren's Free Will levels grant a normal hit and cumulative battle-long DEF"
   const incoming = executeAttack(state, enemy, eren, () => 0.99);
   assert.equal(incoming.damage, 45, "the initial 100 DEF plus stacked 20 DEF applies through the retained formula");
   assert.equal(eren.defenseBuffUntilRound, Number.POSITIVE_INFINITY);
-  assert.equal(run.def, 90, "combat-only DEF does not change run or base stats");
+  assert.equal(run.def, 100, "combat-only DEF does not change run or base stats");
 });
 
 test("Free Will heals on the third and sixth actual trigger, clamps HP, and resets next battle", () => {

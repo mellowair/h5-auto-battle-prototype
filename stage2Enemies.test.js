@@ -4,6 +4,20 @@ import { existsSync, readFileSync } from "node:fs";
 import { ELITE_ENEMY_DATA, STAGE_TWO_BOSS_DATA, STARTING_CHARACTERS } from "./characters.js";
 import { SKILL_DATA } from "./skills.js";
 import { advanceBorosRound, changeBorosPhase, detonateDueBombs, executeAttack, initializeBattle, resolveBitesDust, simulateBattle } from "./battle.js";
+
+test("Boros third-form secondary target takes 70 percent of separately calculated damage", () => {
+  const skill = { ...SKILL_DATA["boros-collapsing-star"], ...SKILL_DATA["boros-collapsing-star"].levels[1] };
+  const state = initializeBattle([
+    { ...STAGE_TWO_BOSS_DATA, hp: 5000, currentHp: 5000, atk: 500 },
+    { id: "primary", team: "ally", hp: 10000, atk: 1, def: 0, spd: 1, critChance: 0 },
+    { id: "secondary", team: "ally", hp: 10000, atk: 1, def: 0, spd: 1, critChance: 0 },
+  ]);
+  const [boss, primary, secondary] = state.characters;
+  state.round = 1;
+  const first = executeAttack(state, boss, primary, () => .99, { skill });
+  const second = executeAttack(state, boss, secondary, () => .99, { skill, borosSecondary: true });
+  assert.equal(second.damage, Math.floor(first.damage * .7));
+});
 import { createCampaign, prepareBattle, getRouteEnemyGrowth } from "./campaign.js";
 import { createRunCharacterState } from "./progression.js";
 import { getCharacterVisual } from "./visualConfig.js";
@@ -102,14 +116,14 @@ test("Boros thresholds are strict, phases never reverse, and crossing both thres
   boss.currentHp = 2000;
   assert.equal(changeBorosPhase(state, boss), null);
   boss.currentHp = 1600;
-  assert.deepEqual(changeBorosPhase(state, boss), { phase: 3, atk: 630, def: 170, spd: 250, lifesteal: .05 });
+  assert.deepEqual(changeBorosPhase(state, boss), { phase: 3, atk: 630, def: 170, spd: 250, lifesteal: .1 });
   assert.equal(changeBorosPhase(state, boss), null);
   assert.deepEqual([boss.atk, boss.def, boss.spd], [630, 170, 250]);
-  assert.equal(boss.lifesteal, .05);
+  assert.equal(boss.lifesteal, .1);
   const hero = state.characters[0];
   const hpBeforeAttack = boss.currentHp;
   const attack = executeAttack(state, boss, hero, () => .99, { skill: null });
-  assert.equal(attack.treasureLifesteal, Math.floor(attack.actualDamage * .05));
+  assert.equal(attack.treasureLifesteal, Math.floor(attack.actualDamage * .1));
   assert.equal(boss.currentHp, hpBeforeAttack + attack.treasureLifesteal);
   const skipped = initializeBattle([ally("hero"), foe(STAGE_TWO_BOSS_DATA)]);
   skipped.round = 1; skipped.characters[1].currentHp = 1500;

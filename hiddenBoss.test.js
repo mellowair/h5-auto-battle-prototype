@@ -158,9 +158,9 @@ test("one continuous battle carries bullet holes into Yoru and absorbs partner s
   const phases = result.events.filter((event) => event.type === "hidden-boss-phase");
   assert.equal(phases.length, 1);
   assert.equal(phases[0].partnerId, campaign.partyIds[1]);
-  assert.deepEqual(phases[0].absorbed, { maxHp: 2000, atk: 200, def: 50, spd: 80 });
+  assert.deepEqual(phases[0].absorbed, { maxHp: 2800, atk: 280, def: 70, spd: 112 });
   assert.deepEqual([phases[0].yoru.maxHp, phases[0].yoru.atk, phases[0].yoru.def, phases[0].yoru.spd],
-    [YORU.hp + 2000, YORU.atk + 200, YORU.def + 50, YORU.spd + 80]);
+    [YORU.hp + 2800, YORU.atk + 280, YORU.def + 70, YORU.spd + 112]);
   assert.ok(result.events.findIndex((event) => event.type === "hidden-boss-phase") >
     result.events.findIndex((event) => event.type === "attack" && event.targetId === GUN_DEVIL.id && event.targetDied));
   assert.ok(result.events.some((event) => event.bulletHoleStacks > 0));

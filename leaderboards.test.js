@@ -38,6 +38,21 @@ test('boss scores are recorded only for victories in the matching battles', () =
   assert.deepEqual(leaderboardScores(campaign), { hiddenBoss: 10, finalBoss: 9 });
 });
 
+test('new boards count Deidara wins and record darkness rounds and post Hakari essence', () => {
+  const campaign = { playerId: 'naruto', essence: 173 };
+  assert.equal(recordBossLeaderboardScore(campaign, { type: 'boss', enemyNames: { guard: '迪达拉' } },
+    { outcome: 'defeat', rounds: 5 }), null);
+  assert.deepEqual(recordBossLeaderboardScore(campaign, { type: 'boss', enemyNames: { guard: '迪达拉' } },
+    { outcome: 'victory', rounds: 5 }), { key: 'worlds', score: 1 });
+  assert.deepEqual(recordBossLeaderboardScore(campaign, { enemies: ['darkness-devil'] },
+    { outcome: 'victory', rounds: 8 }), { key: 'darknessBoss', score: 8 });
+  assert.deepEqual(recordBossLeaderboardScore(campaign, { slotMachine: true },
+    { outcome: 'victory', rounds: 3 }, { next: 'slot_machine_win' }), { key: 'hakariEssence', score: 173 });
+  assert.equal(recordBossLeaderboardScore(campaign, { slotMachine: true },
+    { outcome: 'victory', rounds: 3 }, { next: 'slot_machine_failed' }), null);
+  assert.deepEqual(leaderboardScores(campaign), { worlds: 1, darknessBoss: 8, hakariEssence: 173 });
+});
+
 test('TapTap client submits integer scores to the correct IDs and opens the selected board', () => {
   let submitted, opened;
   const client = createLeaderboardClient(() => ({ getLeaderboardManager: () => ({

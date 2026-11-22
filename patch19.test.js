@@ -14,6 +14,18 @@ const unit = (id, team, extras = {}) => ({ id, team, name: id, row: "front", pos
   hp: 1000, maxHp: 1000, currentHp: 1000, atk: 100, def: 0, spd: 100, critChance: 0,
   skills: [], ...extras });
 
+test("Guy gains SPD-based attack and ignores only 20 percent DEF from SPD 800", () => {
+  const hitAt = (spd, nightGuyActive = false) => {
+    const state = initializeBattle([unit("might-guy", "ally", { atk: nightGuyActive ? 920 : 320,
+      spd, nightGuyActive }), unit("foe", "enemy", { hp: 10000, maxHp: 10000,
+      currentHp: 10000, def: 100 })]);
+    state.round = 1;
+    return executeAttack(state, state.characters[0], state.characters[1], () => .99).damage;
+  };
+  assert.ok(hitAt(800) > hitAt(799));
+  assert.ok(hitAt(800, true) > hitAt(800));
+});
+
 test("passive skill books have battle artwork, battle-start presentation, and their own shop prices", () => {
   const books = SHOP_RULES.books.filter((book) => book.skillType === "passive");
   assert.deepEqual(books.map((book) => book.price), [100, 40, 30, 40, 40, 30, 40, 30, 30, 40]);
@@ -32,9 +44,9 @@ test("heavenly restriction disables active skills once and retains Kaneki's seco
     skills: [first, second] }), unit("foe", "enemy")]);
   const kaneki = state.characters[0];
   assert.deepEqual(kaneki.heavenlyDisabledSkillIds, ["kaneki-glutton"]);
-  assert.equal(kaneki.atk, 180);
-  assert.equal(kaneki.def, 80);
-  assert.equal(kaneki.spd, 180);
+  assert.equal(kaneki.atk, 140);
+  assert.equal(kaneki.def, 40);
+  assert.equal(kaneki.spd, 140);
   assert.deepEqual(kaneki.skills.map((skill) => skill.id), ["kaneki-2000-14"]);
 });
 
@@ -46,19 +58,20 @@ test("heavenly restriction reaches four hits then alternates one action and one 
   const hits = (round) => result.events.filter((event) => event.type === "attack" && event.attackerId === "hero" && event.round === round).length;
   assert.deepEqual([1, 2, 3, 4, 5, 6].map(hits), [2, 3, 4, 0, 4, 0]);
   assert.deepEqual(result.events.filter((event) => event.type === "heavenly-rest").slice(0, 2).map((event) => event.round), [4, 6]);
-  assert.equal(result.events.filter((event) => event.type === "heavenly-fortitude").length, 1);
-  assert.equal(result.finalCharacters.find((unit) => unit.id === "hero").heavenlyDamageReduction, true);
+  assert.equal(result.events.filter((event) => event.type === "heavenly-fortitude").length, 0);
+  assert.equal(result.finalCharacters.find((unit) => unit.id === "hero").heavenlyDamageReduction, false);
 });
 
-test("armament makes ordinary damage independent of target defense", () => {
+test("armament keeps ordinary defense and adds ten percent true damage", () => {
   const actor = unit("hero", "ally", { extraPassiveSkillIds: ["armament-haki"], atk: 200 });
   const low = initializeBattle([actor, unit("foe", "enemy", { def: 0 })]);
   const high = initializeBattle([actor, unit("foe", "enemy", { def: 1000 })]);
   low.round = high.round = 1;
   const a = executeAttack(low, low.characters[0], low.characters[1], () => .99);
   const b = executeAttack(high, high.characters[0], high.characters[1], () => .99);
-  assert.equal(a.damage, b.damage);
+  assert.ok(a.damage > b.damage);
   assert.equal(b.armamentTrueDamage, true);
+  assert.equal(a.extraTrueDamage.requested, Math.floor(a.actualDamage * .1));
 });
 
 test("undying prevents one fatal hit while leaving non-lifesteal action healing intact", () => {

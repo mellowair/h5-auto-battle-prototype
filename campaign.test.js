@@ -25,8 +25,8 @@ test("Eren human-form first-pass stats and skill configurations are explicit", (
   const eren = STARTING_CHARACTERS.find((entry) => entry.id === "eren");
   const naruto = STARTING_CHARACTERS.find((entry) => entry.id === "naruto");
   assert.ok(eren);
-  assert.deepEqual([eren.id, eren.hp, eren.atk, eren.def, eren.spd], ["eren", 1900, 140, 90, 50]);
-  assert.deepEqual([eren.baseStats.maxHp, eren.baseStats.atk, eren.baseStats.def, eren.baseStats.spd], [1900, 140, 90, 50]);
+  assert.deepEqual([eren.id, eren.hp, eren.atk, eren.def, eren.spd], ["eren", 2100, 140, 100, 50]);
+  assert.deepEqual([eren.baseStats.maxHp, eren.baseStats.atk, eren.baseStats.def, eren.baseStats.spd], [2100, 140, 100, 50]);
   assert.deepEqual([naruto.hp, naruto.atk, naruto.def, naruto.spd], [1600, 190, 70, 85]);
   assert.deepEqual(eren.activeSkills, ["eren-free-will", "eren-tatakae"]);
   assert.equal(eren.passiveSkillId, "eren-2000-years");

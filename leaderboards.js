@@ -5,6 +5,9 @@ export const LEADERBOARD_IDS = Object.freeze({
   items: "95lisrg78b4rli1nkc",
   hiddenBoss: "o1lsmmz4c04y7dc1x2",
   finalBoss: "s96dy3gq0rft7uc6oi",
+  darknessBoss: "uditzhqgr9im18snrq",
+  worlds: "scha5ky3p4devt5i8x",
+  hakariEssence: "4jdkym4g8jcq6nj9t0",
 });
 
 const EXTRA_TREASURE_IDS = new Set([
@@ -26,10 +29,23 @@ export function countLeaderboardItems(campaign) {
   return treasures + purchases + rewardBooks;
 }
 
-export function recordBossLeaderboardScore(campaign, battle, result) {
+export function recordBossLeaderboardScore(campaign, battle, result, transition) {
   if (!campaign || campaign.devBattleOnly || result?.outcome !== "victory" ||
       !Number.isInteger(result.rounds) || result.rounds < 1) return null;
-  const key = battle?.hiddenBoss ? "hiddenBoss" : battle?.enemies?.includes("makima") ? "finalBoss" : null;
+  if (battle?.slotMachine && transition?.next === "slot_machine_win") {
+    const score = Math.max(0, Math.floor(campaign.essence ?? 0));
+    campaign.leaderboardRecords ??= {};
+    campaign.leaderboardRecords.hakariEssence = Math.max(campaign.leaderboardRecords.hakariEssence ?? 0, score);
+    return { key: "hakariEssence", score: campaign.leaderboardRecords.hakariEssence };
+  }
+  if (battle?.type === "boss" && battle?.enemyNames?.guard === "迪达拉") {
+    campaign.leaderboardRecords ??= {};
+    // The platform board must use its sum update strategy: one point per run clear.
+    campaign.leaderboardRecords.worlds = 1;
+    return { key: "worlds", score: campaign.leaderboardRecords.worlds };
+  }
+  const key = battle?.hiddenBoss ? "hiddenBoss" : battle?.enemies?.includes("makima") ? "finalBoss"
+    : battle?.enemies?.includes("darkness-devil") ? "darknessBoss" : null;
   if (!key) return null;
   campaign.leaderboardRecords ??= {};
   campaign.leaderboardRecords[key] = Math.min(campaign.leaderboardRecords[key] ?? Infinity, result.rounds);

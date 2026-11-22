@@ -48,7 +48,7 @@ export function initializeBattle(config = CHARACTER_DATA, options = {}) {
       ["kaneki-1000-7", "kaneki-2000-14"].includes(skill.id);
     const disabledSkills = heavenly ? (character.skills ?? (character.skill ? [character.skill] : []))
       .filter((skill) => skill.type !== "passive" && !retainedKanekiSkill(skill)) : [];
-    const heavenlyAttackBonus = disabledSkills.reduce((sum, skill) => sum + 20 * (agingSkillSuppression ? 1 : skill.level ?? 1), 0);
+    const heavenlyAttackBonus = disabledSkills.reduce((sum, skill) => sum + 10 * (agingSkillSuppression ? 1 : skill.level ?? 1), 0);
     const bookDefense = character.extraPassiveSkillIds?.includes("iron-bell") &&
       !character.bookStatAppliedIds?.includes("iron-bell") ? 30 : 0;
     const bookAttack = character.extraPassiveSkillIds?.includes("armament-haki") &&
@@ -261,7 +261,6 @@ function consumeQuinqueGuard(target, damage, random = Math.random) {
 function applyTrialDamage(state, target, requested, kind = "attack", quinqueChecked = false) {
   let amount = Math.max(0, Math.floor(requested));
   if (!amount || !target.alive) return { dealt: 0 };
-  if (target.heavenlyDamageReduction) amount = Math.max(1, Math.floor(amount * .9));
   if ((target.chakraClones ?? 0) > 10) amount = Math.floor(amount * .85);
   // A living weapon devil protects Makima even when it was summoned mid-battle.
   if (target.id === "makima" && (state.makima?.deadMinions.length ?? 0) < 4) return { dealt: 0, makimaImmune: true };
@@ -359,7 +358,7 @@ function applyTrialDamage(state, target, requested, kind = "attack", quinqueChec
     target.maxHp += 500;
     target.hp = target.maxHp;
     target.currentHp = target.maxHp;
-    target.atk += 500;
+    target.atk += 600;
     target.def += 100;
     nightGuyTriggered = true;
     state.eventSink?.push({ type: "night-guy-transform", round: state.round, attackerId: target.id,
@@ -505,7 +504,7 @@ export function isBattleOver(state) {
     const yoruSkill = { ...yoruSkillConfig, ...yoruSkillConfig.levels[1], level: 1 };
     const yoru = initializeBattle([{ ...YORU, rosterOrder: 2, skills: [yoruSkill], skill: yoruSkill }]).characters[0];
     const absorbed = Object.fromEntries(["maxHp", "atk", "def", "spd"].map((stat) =>
-      [stat, Math.floor((partner?.[stat] ?? 0) * .5)]));
+      [stat, Math.floor((partner?.[stat] ?? 0) * .7)]));
     for (const stat of ["maxHp", "atk", "def", "spd"]) yoru[stat] += absorbed[stat];
     yoru.hp = yoru.maxHp;
     yoru.currentHp = yoru.maxHp;
@@ -897,7 +896,7 @@ export function changeBorosPhase(state, character) {
     character.atk += 80;
     character.def -= 40;
     character.spd += 100;
-    character.lifesteal = (character.lifesteal ?? 0) + .05;
+    character.lifesteal = (character.lifesteal ?? 0) + .10;
   }
   return { phase: next, atk: character.atk, def: character.def, spd: character.spd, lifesteal: character.lifesteal ?? 0 };
 }
@@ -1095,8 +1094,9 @@ export function executeAttack(state, attacker, target, random = Math.random, att
   if (attacker.normalPassiveId === "lubu" && state.round === 1 && isNormalAttack) skillAttackPower *= 2;
   if (attacker.stageThreeKind === "quanxi") skillAttackPower += Math.floor((target.maxHp - target.currentHp) * .5);
   const armamentTrueDamage = isNormalAttack && attacker.extraPassiveSkillIds?.includes("armament-haki");
-  const targetEffectiveDef = edwardTrueDamage || armamentTrueDamage || attacker.hakariTrueDamage ? 0 : combatDefense(target, state.round ?? 1);
-  const guyDefenseIgnore = attacker.id === "might-guy" && attacker.spd >= 800 ? .5 : 0;
+  const targetEffectiveDef = edwardTrueDamage || attacker.hakariTrueDamage ? 0 : combatDefense(target, state.round ?? 1);
+  const guyDefenseIgnore = attacker.id === "might-guy" && attacker.spd >= 800 ? .2 : 0;
+  if (guyDefenseIgnore) skillAttackPower += attacker.spd * .5;
   const ignoredDef = skill?.ignoreDefenseFromOwnDef
     ? Math.floor((attacker.entryDef ?? attacker.def) * skill.ignoreDefenseFromOwnDef) : 0;
   const critMultiplier = (attacker.critMultiplier ?? COMBAT_RULES.critMultiplier)
@@ -1109,6 +1109,7 @@ export function executeAttack(state, attacker, target, random = Math.random, att
       : targetEffectiveDef * (1 - (attacker.stageThreeKind === "arima" && (attacker.arimaHits?.[target.id] ?? 0) >= 3 ? .8
         : Math.max(guyDefenseIgnore, skill?.ignoreDefenseFraction ?? 0))) },
     skillMultiplier * (critical ? critMultiplier : 1));
+  if (attackOptions.borosSecondary) damage = Math.floor(damage * .7);
   if (target.passiveSkillId === "gojo-infinity" && isNormalAttack) damage = Math.floor(damage * .1);
   if (damage > 0 && (target.gojoVulnerableUntilRound ?? 0) > 0 &&
       target.gojoVulnerableUntilRound >= state.round)
@@ -1254,6 +1255,19 @@ export function executeAttack(state, attacker, target, random = Math.random, att
   const defenseReduced = target.def - nextDefense;
   if (defenseReduced > 0) target.def = nextDefense;
   let extraTrueDamage = null;
+  if (armamentTrueDamage && actualDamage > 0 && target.alive) {
+    const requested = Math.floor(actualDamage * .1);
+    const hpBefore = target.currentHp;
+    const absorbed = Math.min(requested, target.shieldHp ?? 0);
+    target.shieldHp = Math.max(0, (target.shieldHp ?? 0) - absorbed);
+    const trialExtra = applyTrialDamage(state, target, requested - absorbed, "attached");
+    const actual = hpBefore - target.currentHp;
+    accumulateBombDamage(state, target.id, actual);
+    extraTrueDamage = { requested, actualDamage: actual, shieldAbsorbed: absorbed, hpBefore,
+      hpAfter: target.currentHp, targetDied: handleDeath(target), trialDamage: trialExtra,
+      scorpionHeals: healScorpionAllies(state, target, actual) };
+    if (extraTrueDamage.targetDied) { died = true; state.bombs = state.bombs?.filter((bomb) => bomb.targetId !== target.id); }
+  }
   if (skill?.id === "eren-free-will" && skill.extraTrueDamageEvery && attacker.freeWillTriggers % skill.extraTrueDamageEvery === 0 && target.alive) {
     const requested = Math.max(0, Math.floor(currentDef * skill.extraTrueDamageDefRatio));
     const hpBefore = target.currentHp;
@@ -2317,6 +2331,7 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
           : executeAttack(state, attacker, struck, random, {
           skill: attacker.elitePassiveId === "toji-heavenly-restriction" || heavenly ? null : skill,
           segmentIndex: index + 1, segmentCount, skillCastNumber, gilgameshCast,
+          borosSecondary: skill?.id === "boros-collapsing-star" && struck.id !== target.id,
         });
         if (!event) continue;
         if (skill?.id === "darkness-sever" && !event.dodged) {
@@ -2339,19 +2354,15 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
         if (event.elitePassiveTriggered) events.push({ type: "elite-passive-trigger", ...event.elitePassiveTriggered, attackerId: attacker.id });
         events.push(event);
         if (attacker.id === "might-guy" && attacker.nightGuyActive && attacker.alive) {
-          const cost = Math.max(1, Math.floor(attacker.maxHp * .01));
+      const cost = Math.max(1, Math.floor(attacker.maxHp * .01));
           attacker.currentHp = Math.max(0, attacker.currentHp - cost);
           const died = handleDeath(attacker);
           events.push({ type: "night-guy-cost", round: state.round, attackerId: attacker.id,
             amount: cost, currentHp: attacker.currentHp, died });
           if (died) break;
         }
-        if (heavenly && ++attacker.heavenlyPunches === 4 && !attacker.heavenlyDamageReduction) {
-          attacker.heavenlyDamageReduction = true;
-          events.push({ type: "heavenly-fortitude", attackerId: attacker.id, round: state.round, reduction: .1 });
-        }
         if (event.yoruCounterTriggered && attacker.alive) {
-          const reflectedBase = event.yoruCounterPreventedDamage;
+          const reflectedBase = Math.floor(event.yoruCounterPreventedDamage * .2);
           let reflected = reflectedBase;
           if (reflected > 0 && attacker.bulletHoleStacks > 0)
             reflected = Math.max(1, Math.floor(reflected * (1 + attacker.bulletHoleStacks * .1)));
