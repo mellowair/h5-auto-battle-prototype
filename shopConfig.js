@@ -8,7 +8,7 @@ export const SHOP_RULES = Object.freeze({
     { id: "common", weight: 30, price: 15, ids: ["magic_conch", "odm_gear", "universal_capsule", "rock_lee_weights", "drip_coffee", "vip_card", "ninja_footwear"] },
     { id: "medicine", weight: 30, price: null, ids: [] },
     { id: "rare", weight: 10, price: 20, ids: ["sukuna_finger", "gun_devil_fragment", "giant_spinal_fluid", "piggy_bank"] },
-    { id: "legendary", weight: 10, price: 40, ids: ["angel_breath", "stone_mask", "nichirin_blade", "dragon_radar", "hogyoku_fragment", "shikon_fragment", "quinque_crit", "quinque_guard", "premium_vip_card", "white_spirit_blessing", "oni_hammer", "prison_realm"] },
+    { id: "legendary", weight: 10, price: 40, ids: ["angel_breath", "stone_mask", "nichirin_blade", "dragon_radar", "hogyoku_fragment", "shikon_fragment", "quinque_crit", "quinque_guard", "premium_vip_card", "white_spirit_blessing", "oni_hammer", "prison_realm", "mystery_card", "sealed_head"] },
     { id: "book", weight: 20, price: 40, ids: [] },
   ]),
   // A future medicine has {id,name,image,description,battles:1|2,modifiers,stackable}.
@@ -21,8 +21,8 @@ export const SHOP_RULES = Object.freeze({
       battles: 1, modifiers: { [stat]: stageId * 10 + 10 }, stackable: false }))) ]),
   // A future book has {id,name,image,description,skillId,skillType,characterIds}.
   books: Object.freeze([
-    { id: "hakari_book", name: "坐杀搏徒", grade: "eternal", image: "assets/shop/skill-book.png", effectImage: "assets/events/slot-dice.svg", price: 100,
-      description: "永恒品质。每场战斗开局掷骰一次，按点数获得本场增益；6 点胜利额外获得 10 精华。击败秤金次后解锁。",
+    { id: "hakari_book", name: "坐杀搏徒", grade: "eternal", image: "assets/shop/skill-book.png", effectImage: "assets/events/slot-dice.svg", price: 80,
+      description: "永恒品质。每场战斗开局掷骰一次，按点数获得本场增益；6 点胜利额外获得 10 精华。击败秤金次后，本技能书售价降至 30 精华。",
       skillId: "hakari-book", skillType: "passive", characterIds: null },
     { id: "iron_bell_book", name: "金钟罩铁布衫", image: "assets/shop/skill-book.png", effectImage: "assets/shop/iron-bell-effect.png", price: 40,
       description: "DEF +30；被普通攻击或主动技能命中且自身当前 DEF 严格高于伤害来源时，按实际承伤的 50% 造成真实伤害反击。",

@@ -1330,7 +1330,7 @@ function renderAllyStatusIcons() {
       description: `${unit.name}：${unit.burnStacks} 层灼烧${unit.nightGuyBurnStacks > 0 ? `，其中夜凯施加 ${unit.nightGuyBurnStacks} 层` : ""}；每层在完整战斗回合结束时按最大 HP 结算真实伤害，眩晕时伤害翻倍。` });
     if (unit.bleedStacks > 0) statuses.push({ id: `bleed-${unit.id}`,
       name: `${unit.gunDevilBleedStacks > 0 ? "枪之恶魔·" : ""}流血 ×${unit.bleedStacks}`, image: "assets/status-bleed.svg", tone: "debuff",
-      description: `${unit.name}：${unit.bleedStacks} 层流血${unit.gunDevilBleedStacks > 0 ? `，其中枪之恶魔普通攻击施加 ${unit.gunDevilBleedStacks} 层` : ""}；每层在完整战斗回合结束时按最大 HP 结算真实伤害。` });
+      description: `${unit.name}：${unit.bleedStacks} 层流血${unit.gunDevilBleedStacks > 0 ? `，其中枪之恶魔普通攻击施加 ${unit.gunDevilBleedStacks} 层` : ""}；各批独立持续 5 回合，每回合结束按最大 HP 结算真实伤害，施加者恢复实际伤害的 40%。` });
     if (unit.poisonStacks > 0) statuses.push({ id: `poison-${unit.id}`, name: `中毒 ×${unit.poisonStacks}`,
       image: "assets/status-poison.svg", tone: "danger",
       description: `${unit.name}：中毒 ${unit.poisonStacks} 层，每层 ATK、DEF -2%，每回合结束受到最大 HP 1% 的真实伤害。` });
@@ -1342,15 +1342,18 @@ function renderAllyStatusIcons() {
       description: "炸弹恶魔造成的治疗降低 50%，包括吸血，持续本场战斗，不叠加。" });
     if ((unit.gojoVulnerableUntilRound ?? 0) >= battleStatusState.currentRound && unit.gojoVulnerableUntilRound > 0)
       statuses.push({ id: `gojo-vulnerable-${unit.id}`, name: `${unit.name} · 易伤`,
-        image: "assets/status-bleed.svg", tone: "debuff", description: "受到伤害增加 40%，持续 1 回合。" });
+        image: "assets/status-bleed.svg", tone: "debuff", description: "受到伤害增加 15%，持续 1 回合。" });
     if (unit.darknessPhaseActive) statuses.push({ id: "darkness-phase", name: "黑暗再临",
       image: unit.asset, tone: "buff", description: "暗之恶魔 ATK 增加 150%；我方不能使用主动技能。" });
     if (unit.darknessVanish) statuses.push({ id: "darkness-vanish", name: "暗魔·虚化",
       image: "assets/stage4-darkness/vanish.png", tone: "debuff",
       description: "暗之恶魔保持虚化姿势；普通攻击与技能闪避率均增加 40 个百分点，直到下一次攻击。" });
-    if (unit.id === "hakari" && unit.hakariDiceRoll) statuses.push({ id: "hakari-gamble", name: `坐杀搏徒 · ${unit.hakariDiceRoll} 点${unit.hakariDiceRoll === 6 ? " · 无敌" : ""}`,
+    if (unit.id === "hakari" && unit.hakariDiceRoll) statuses.push({ id: "hakari-gamble", name: `坐杀搏徒 · ${unit.hakariDiceRoll} 点${unit.hakariDiceRoll === 6 ? " · 大奖" : ""}`,
       image: "assets/events/slot-dice.svg", tone: "buff",
-      description: `本档持续 3 回合；ATK +${unit.hakariDiceAttackBonus ?? 0}，伤害减免 ${Math.round((unit.hakariDiceReduction ?? 0) * 100)}%，${unit.hakariDiceRoll === 6 ? "暴击率 100%，" : unit.hakariDiceRoll === 5 ? "暴击率 +50%，" : ""}${unit.hakariTrueDamage ? "攻击造成真实伤害，" : ""}每回合恢复最大 HP 的 ${unit.hakariDiceRoll === 6 ? 30 : unit.hakariDiceRoll === 5 ? 20 : unit.hakariDiceRoll >= 3 ? 10 : 5}%。` });
+      description: `本档持续 3 回合；ATK +${unit.hakariDiceAttackBonus ?? 0}，伤害减免 ${Math.round((unit.hakariDiceReduction ?? 0) * 100)}%，${unit.hakariDiceRoll === 6 ? "暴击率 100%，" : unit.hakariDiceRoll === 5 ? "暴击率 +50%，" : ""}${unit.hakariTrueDamage ? "攻击造成真实伤害，" : ""}掷骰当回合恢复最大 HP 的 ${unit.hakariDiceRoll === 6 ? 30 : unit.hakariDiceRoll === 5 ? 20 : unit.hakariDiceRoll >= 3 ? 10 : 5}%。` });
+    if (unit.sealedCardPowerActive) statuses.push({ id: `sealed-card-power-${unit.id}`, name: "卡牌的神秘力量",
+      image: "assets/treasures/card-power.svg", tone: "buff",
+      description: "第 1 至第 5 回合 ATK、DEF +100%；第 6 回合移除。" });
     if (unit.gojoDomainUntilRound >= battleStatusState.currentRound && unit.gojoDomainUntilRound > 0)
       statuses.push({ id: "gojo-domain", name: "无量空处", image: unit.asset, tone: "buff",
         description: `领域持续至第 ${unit.gojoDomainUntilRound} 回合结束；每回合结束处决 HP 严格低于 10% 的敌人。` });
@@ -1358,7 +1361,7 @@ function renderAllyStatusIcons() {
   const makima = viewState?.characters?.find((unit) => unit.id === "makima" && unit.alive);
   if (makima && viewState.characters.some((unit) => unit.stageThreeMinion && unit.alive))
     enemyStatuses.push({ id: "makima-minion-guard", name: "恶魔眷属", image: makima.asset, tone: "buff",
-      description: "恶魔眷属存活期间，玛奇玛受到的伤害减少 40%。" });
+      description: "恶魔眷属存活期间，玛奇玛受到的伤害减少 70%。" });
   if (viewState?.characters?.some((unit) => unit.id === "aging-devil" && unit.alive)) {
     for (const unit of viewState.characters.filter((entry) => entry.team === "ally" && campaign?.partyIds?.includes(entry.id))) {
       allyStatuses.push({ id: `aging-skill-${unit.id}`,
@@ -3506,6 +3509,10 @@ function playEvent(event, finish) {
     const transition = finishBattle(campaign, pendingResult.outcome, player.currentHp, pendingResult.events, pendingResult.finalCharacters);
     recordBossLeaderboardScore(campaign, completedBattle, pendingResult, transition);
     if (!transition) return finish();
+    if (campaign.sealedCardMessage) {
+      addLog(campaign.sealedCardMessage, "log-win");
+      campaign.sealedCardMessage = null;
+    }
     if (campaign.lastEssenceReward?.amount) addLog(`精华 +${campaign.lastEssenceReward.amount} · 当前 ×${campaign.essence}`, "log-win");
     if (campaign.lastHakariBookEssence) addLog(`坐杀搏徒 6 点奖励：精华 +${campaign.lastHakariBookEssence}。`, "log-win");
     for (const reward of campaign.lastRadarRewards ?? [])
@@ -3713,6 +3720,22 @@ function playEvent(event, finish) {
     addLog(`<b>${actor?.name ?? "角色"}</b> 被动 <span class="skill-name">${event.skillName}</span> 生效：ATK ${event.originalAtk} → ${event.effectiveAtk}（+${Math.round((event.attackBonus ?? .25) * 100)}%）。`, "log-skill");
     return finish();
   }
+  if (event.type === "bleed-expire") {
+    const target = viewState.characters.find((unit) => unit.id === event.targetId);
+    if (target) {
+      target.bleedStacks = event.stacks;
+      target.gunDevilBleedStacks = event.gunDevilBleedStacks;
+      renderAllyStatusIcons();
+    }
+    return finish();
+  }
+  if (event.type === "sealed-card-power-end") {
+    const target = viewState.characters.find((unit) => unit.id === event.targetId);
+    if (target) { target.atk = event.atk; target.def = event.def; target.sealedCardPowerActive = false; }
+    renderAllyStatusIcons();
+    addLog(`<b>${target?.name ?? "角色"}</b>的卡牌神秘力量消退。`, "log-skill");
+    return finish();
+  }
   if (["odin-mimir", "trial-freeze", "trial-control-skip", "trial-delayed-hit", "trial-dot",
        "ah-fu-steal", "ah-fu-return", "ah-fu-escape"].includes(event.type)) {
     const target = viewState.characters.find((unit) => unit.id === event.targetId);
@@ -3757,7 +3780,14 @@ function playEvent(event, finish) {
         number.classList.add("pop");
       }
       if (event.targetDied) fighter?.classList.add("is-dead");
-      if (event.type === "trial-dot") renderAllyStatusIcons();
+      if (event.type === "trial-dot") {
+        renderAllyStatusIcons();
+        for (const heal of event.bleedHeals ?? []) {
+          const source = viewState.characters.find((unit) => unit.id === heal.sourceId);
+          if (source) { source.currentHp = heal.hpAfter; updateHealth(source); }
+          addLog(`<b>${source?.name ?? heal.sourceId}</b> 从流血中恢复 ${heal.healed} HP。`, "log-skill");
+        }
+      }
       addLog(`<span class="round-label">R${event.round}</span> <b>${target.name}</b> ${event.type === "trial-dot" ? event.name : "延迟伤害"}：HP -${event.damage}${event.stunnedBurn ? "（眩晕灼烧翻倍）" : ""}。`, "log-enemy");
     }
     return finish();
@@ -4959,6 +4989,7 @@ function beginBattle() {
   const prepared = restoredBattle?.prepared ?? prepareBattle(campaign);
   if (!prepared) return false;
   $("#battle-screen").classList.toggle("aging-battle", prepared.battle.enemies?.includes("aging-devil"));
+  $("#battle-screen").classList.toggle("hakari-battle", prepared.battle.enemies?.includes("hakari"));
   $("#battle-screen").classList.toggle("darkness-battle", prepared.battle.enemies?.includes("darkness-devil"));
   const initialMakimaSummons = restoredBattle?.result ? [] : prepared.roster.filter((unit) => unit.stageThreeMinion && unit.team === "enemy");
   if (restoredBattle) campaign.combatLaunched = true;
@@ -5542,7 +5573,8 @@ function purchaseShopSlot(index) {
   }
   const result = buyShopItem(campaign, index, selectedShopRecipientId, selectedShopReplaceId);
   const alreadyOwned = !result && previewShopItem(campaign, campaign.activeShop.slots[index], selectedShopRecipientId)?.alreadyOwned;
-  $("#shop-feedback").textContent = result ? `购买成功：${campaign.activeShop.slots[index].name}交给${partyPresentation(selectedShopRecipientId)?.name ?? selectedShopRecipientId}，精华 -${campaign.activeShop.purchases.at(-1)?.price}。` : alreadyOwned ? "该角色已拥有此药剂。" : "购买未完成，请查看余额或角色是否已学会该技能。";
+  $("#shop-feedback").textContent = result ? `购买成功：${campaign.activeShop.slots[index].name}交给${partyPresentation(selectedShopRecipientId)?.name ?? selectedShopRecipientId}，精华 -${campaign.activeShop.purchases.at(-1)?.price}。${campaign.sealedCardMessage ?? ""}` : alreadyOwned ? "该角色已拥有此药剂。" : "购买未完成，请查看余额或角色是否已学会该技能。";
+  if (result) campaign.sealedCardMessage = null;
   if (!result) $("#shop-detail-description").textContent = alreadyOwned ? "该角色已拥有此药剂，请选择其他角色。" : "购买未完成：请确认精华足够，且该角色尚未学会这本技能书。";
   if (result) { $("#shop-detail-dialog").close(); renderShop(); }
   return result;
@@ -6970,15 +7002,15 @@ function renderAdventureEvent() {
     choices.push(decisionChoice("death_nothing", "我什么都不想要", "恢复相当于最大 HP 44% 的生命。"));
   } else if (record.eventId === "fate_gate") {
     const experimentPreview = {
-      long: "ATK -20%，持续 7 场战斗；完成后获得随机技能书，可选择学习角色。",
-      medium: "ATK -10%，持续 5 场战斗；完成后从脊髓液、枪魔碎片、宿傩手指中选一件。",
-      short: "ATK -5%，持续 3 场战斗；完成后获得随机普通宝物。",
+      long: "ATK -20%，持续 5 场战斗；完成后获得随机技能书，可选择学习角色。",
+      medium: "ATK -10%，持续 3 场战斗；完成后从脊髓液、枪魔碎片、宿傩手指中选一件。",
+      short: "ATK -5%，持续 1 场战斗；完成后获得随机普通宝物。",
     };
     choices.push(decisionChoice("fate_experiment", "这一切都是命运石之门的选择", experimentPreview[record.data.experiment]));
     choices.push(decisionChoice("fate_continue", "继续实验", "开启命运石之门（2）。"));
   } else if (record.eventId === "fate_gate_2") {
     if (record.data.phase === "select") for (const type of ["long", "medium", "short"].filter((type) => type !== campaign.runCharacterState.eventSeries.fateGate?.shownResult))
-      choices.push(decisionChoice(`fate_experiment|${type}`, ({long:"长期实验 · 7场 / ATK -20%",medium:"中期实验 · 5场 / ATK -10%",short:"短期实验 · 3场 / ATK -5%"})[type], "完成后领取对应奖励。"));
+      choices.push(decisionChoice(`fate_experiment|${type}`, ({long:"长期实验 · 5场 / ATK -20%",medium:"中期实验 · 3场 / ATK -10%",short:"短期实验 · 1场 / ATK -5%"})[type], "完成后领取对应奖励。"));
     else {
       choices.push(decisionChoice("fate_choose", "这一切都是命运石之门的选择", "从上次未展示的两种实验中选择。"));
       choices.push(decisionChoice("fate_vip", "比起做实验还是VIP吧", "下一间商店六折购买一件商品。"));

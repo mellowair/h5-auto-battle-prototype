@@ -3,7 +3,7 @@
 // Skill tuning can be replaced through this registry without scattering numbers into UI code.
 export const SKILL_DATA = {
   "hakari-gamble": { id: "hakari-gamble", name: "坐杀搏徒", type: "passive", passive: true,
-    description: "开战及此后每 3 回合掷骰，结果持续 3 回合；回合回血、减伤、暴击和攻击强化由骰子决定，6 点进入大奖状态。", levels: { 1: {} } },
+    description: "开战及此后每 3 回合掷骰，结果持续 3 回合；掷骰当回合回血，减伤、暴击和攻击强化由骰子决定，6 点进入大奖状态。", levels: { 1: {} } },
   "hakari-book": { id: "hakari-book", name: "坐杀搏徒", type: "passive", passive: true,
     description: "每场战斗开局掷骰一次，获得持续本场的攻击、暴击、减伤、回血或吸血增益；掷出 6 点胜利后额外获得 10 精华。",
     battleEffectAsset: "assets/events/slot-dice.svg", levels: { 1: {} } },
@@ -11,12 +11,12 @@ export const SKILL_DATA = {
     description: "50%概率向我方全体造成相当于当前ATK的伤害，每名目标附加10层流血；有护盾者再附加5层。",
     levels: { 1: { chance: .5, multiplier: 1, effectType: "damage", attackType: "ranged", targetRule: "all_living" } } },
   "gojo-infinity": { id: "gojo-infinity", name: "无下限", type: "passive", passive: true, maxLevel: 1,
-    description: "减免 90% 普通攻击伤害；主动技能、持续伤害仍可命中。", levels: { 1: {} } },
+    description: "减免 60% 普通攻击伤害；主动技能、持续伤害仍可命中。", levels: { 1: {} } },
   "gojo-hollow": { id: "gojo-hollow", name: "虚式「茨」", type: "active", triggerType: "on_action", maxLevel: 4,
-    description: "造成ATK倍率伤害，使目标易伤40%持续1回合。每场第三次释放后立即展开无量空处。",
+    description: "造成ATK倍率伤害，使目标易伤15%持续1回合。每场第三次释放后立即展开无量空处。",
     levels: Object.fromEntries([1, 2, 3, 4].map((level) => [level, {
       chance: .3 + level * .1, multiplier: 1.5 + level * .5,
-      effectType: "damage", attackType: "magic", vulnerability: .4, vulnerabilityRounds: 1,
+      effectType: "damage", attackType: "magic", vulnerability: .15, vulnerabilityRounds: 1,
     }])) },
   "gun-devil-bullet-hole": { id: "gun-devil-bullet-hole", name: "弹孔", type: "passive", passive: true,
     description: "普通攻击命中后施加一层弹孔；每层使目标受到伤害增加 10%，持续至整场隐藏 Boss 战结束。", levels: { 1: {} } },
@@ -30,8 +30,8 @@ export const SKILL_DATA = {
   "yoru-tank": { id: "yoru-tank", name: "战车", type: "passive", passive: true,
     description: "受玩家攻击时有 60% 概率减免本次应受伤害的 60%，将实际减免量的 20% 作为真实伤害返还攻击者。", levels: { 1: {} } },
   "yoru-gun-summon": { id: "yoru-gun-summon", name: "枪之恶魔射击", type: "active", triggerType: "on_action",
-    description: "每阶段第 2 回合首次施放，此后每 2 回合一次；瞄准当前 DEF 最低的目标，以当前 ATK 的 2 倍攻击并无视其 60% DEF。",
-    levels: { 1: { multiplier: 2, effectType: "damage", attackType: "ranged", lowestDefenseTarget: true, ignoreDefenseFraction: .6 } } },
+    description: "每阶段第 2 回合首次施放，此后每 2 回合一次；瞄准当前 DEF 最低的目标，以当前 ATK 的 2 倍攻击并无视其 25% DEF。",
+    levels: { 1: { multiplier: 2, effectType: "damage", attackType: "ranged", lowestDefenseTarget: true, ignoreDefenseFraction: .25 } } },
   "iron-bell": { id: "iron-bell", name: "金钟罩铁布衫", type: "passive", passive: true,
     description: "DEF +30；被普通攻击或主动技能命中且自身当前 DEF 严格高于伤害来源时，按实际承伤的 50% 造成真实伤害反击。", battleEffectAsset: "assets/shop/iron-bell-effect.png", levels: { 1: {} } },
   "armament-haki": { id: "armament-haki", name: "武装色霸气", type: "passive", passive: true,
@@ -115,9 +115,9 @@ export const SKILL_DATA = {
     description: "暴击吸血 30%；每战首次低于 40% HP 时，暴击伤害 +40% 持续 5 回合，暴击率 +60 个百分点持续本场；暴伤窗口内击杀永久 ATK +10。",
     levels: { 1: { healFromCalculatedDamage: .3, emergencyThreshold: .4, critDamageBonus: .4, critRateBonus: .6, durationRounds: 5, killAttackBonus: 10 } } },
   "kaneki-glutton": { id: "kaneki-glutton", name: "暴食者", type: "active", triggerType: "on_action", maxLevel: 4,
-    description: "以 ATK＋SPD×1.3 为基础造成伤害；目标血量低于等级阈值时必暴击。",
+    description: "攻击防御最低的敌人；以 ATK＋SPD×1.3 为基础造成伤害，目标血量低于等级阈值时必暴击。",
     levels: Object.fromEntries([[.6,1.2,.3,50],[.65,1.3,.3,50],[.7,1.4,.4,50],[.7,1.4,.5,100]].map(([chance,multiplier,guaranteedCritBelowHpRatio,killMaxHpBonus], index) =>
-      [index + 1, { chance, multiplier, guaranteedCritBelowHpRatio, killMaxHpBonus, lowestDefenseTarget: index === 3,
+      [index + 1, { chance, multiplier, guaranteedCritBelowHpRatio, killMaxHpBonus, lowestDefenseTarget: true,
         attackFormula: "atk_plus_scaled_spd", effectType: "damage", attackType: "melee" }])) },
   "kaneki-2000-14": { id: "kaneki-2000-14", name: "2000-14", type: "active", triggerType: "on_damage", maxLevel: 4,
     description: "本场受伤和攻击次数分别累计，自身逐步强化；受击成长时按等级额外增加 2/4/5/8 SPD。",
@@ -483,6 +483,14 @@ export const GUN_DEVIL_FRAGMENT = Object.freeze({
 // King's Treasury rewards are data only; their effects are applied by the
 // existing run-character and battle-state rules.
 export const TREASURE_DATA = Object.freeze({
+  mystery_card: { id: "mystery_card", grade: "legendary", rewardPool: false, name: "神秘卡牌", image: "assets/treasures/mystery-card.svg", price: 40,
+    description: "击败隐藏敌人可获得被封印的四肢。集齐四个四肢与一个头颅，即可唤醒卡牌的神秘力量。" },
+  sealed_head: { id: "sealed_head", grade: "legendary", rewardPool: false, name: "被封印的头颅", image: "assets/treasures/sealed-head.svg", price: 30,
+    description: "最大 HP +10%；佩戴者每场战斗第一次攻击造成真实伤害。购买神秘卡牌后可在商店出现。" },
+  sealed_limb: { id: "sealed_limb", grade: null, rewardPool: false, name: "被封印的四肢", image: "assets/treasures/sealed-limb.svg",
+    description: "每件使佩戴者 ATK +20、DEF +20。" },
+  card_power: { id: "card_power", grade: null, rewardPool: false, name: "卡牌的神秘力量", image: "assets/treasures/card-power.svg",
+    description: "战斗第 1 至第 5 回合，佩戴者 ATK、DEF +100%；第 6 回合移除。" },
   magic_conch: { id: "magic_conch", grade: "common", name: "神奇海螺", image: "assets/treasures/magic-conch.png", description: "本局可减免的战斗伤害减免 +5 个百分点。", damageReduction: 0.05 },
   sukuna_finger: { id: "sukuna_finger", grade: "rare", price: 20, name: "宿傩手指", image: "assets/treasures/sukuna-finger.png", description: "第一关基础 ATK +25，最大 HP -150；跨关卡及重复获取各增加基础值的 20%，额外收益最多 +100%，最大 HP 代价不变。", atk: 25, maxHp: -150 },
   odm_gear: { id: "odm_gear", grade: "common", name: "立体机动装置", image: "assets/treasures/odm-gear-transparent.png", description: "本局闪避率 +5 个百分点，暴击率 +5 个百分点。", dodgeRateBonus: 0.05, critRateBonus: 0.05 },

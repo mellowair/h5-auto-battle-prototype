@@ -130,7 +130,7 @@ test("fate sequel reveals only the other two outcomes and VIP ticket applies to 
   setEvent(campaign, "fate_gate_2");
   assert.equal(resolveCampaignEvent(campaign, "fate_choose").data.phase, "select");
   assert.equal(resolveCampaignEvent(campaign, "fate_experiment|short"), false);
-  assert.equal(resolveCampaignEvent(campaign, "fate_experiment|long").result.battlesRemaining, 7);
+  assert.equal(resolveCampaignEvent(campaign, "fate_experiment|long").result.battlesRemaining, 5);
   const another = campaignFixture();
   setEvent(another, "fate_gate");
   resolveCampaignEvent(another, "fate_continue");

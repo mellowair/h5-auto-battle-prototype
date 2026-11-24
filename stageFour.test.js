@@ -208,19 +208,19 @@ test("three formal allies receive one stat point each and an elite duo gives two
   assert.equal(claimCampaignEliteDrop(campaign, campaign.playerId), false);
 });
 
-test("Gojo reduces ordinary damage by ninety percent and domain executes under ten percent", () => {
+test("Gojo reduces ordinary damage by sixty percent and domain executes under ten percent", () => {
   const normal = initializeBattle([
     { id: "foe", team: "enemy", row: "front", hp: 2000, atk: 100, def: 0, spd: 10, critChance: 0 },
     { id: "gojo", team: "ally", row: "back", hp: 1000, atk: 100, def: 0, spd: 200, passiveSkillId: "gojo-infinity", critChance: 0 },
   ]);
-  assert.equal(executeAttack(normal, normal.characters[0], normal.characters[1], () => .99, { skill: null }).actualDamage, 10);
+  assert.equal(executeAttack(normal, normal.characters[0], normal.characters[1], () => .99, { skill: null }).actualDamage, 40);
   assert.ok(executeAttack(normal, normal.characters[0], normal.characters[1], () => .99,
     { skill: { id: "test", name: "技能", effectType: "damage", multiplier: 1 } }).actualDamage > 0);
   const skill = { ...SKILL_DATA["gojo-hollow"], ...SKILL_DATA["gojo-hollow"].levels[4], level: 4, chance: 1 };
   const result = simulateBattle([
     { id: "gojo", team: "ally", row: "back", hp: 10000, atk: 400, def: 200, spd: 200,
       passiveSkillId: "gojo-infinity", skills: [skill], skill, unavoidableAttack: true, critChance: 0 },
-    { id: "foe", team: "enemy", row: "front", hp: 5600, atk: 1, def: 0, spd: 1, critChance: 0 },
+    { id: "foe", team: "enemy", row: "front", hp: 5000, atk: 1, def: 0, spd: 1, critChance: 0 },
   ], () => .99);
   assert.equal(result.events.filter((event) => event.type === "gojo-domain").length, 1);
   assert.ok(result.events.some((event) => event.type === "gojo-domain-execute"));

@@ -31,13 +31,13 @@ test("treasures have separate common, rare and legendary grades with linked artw
     ["magic_conch", "odm_gear", "universal_capsule", "rock_lee_weights", "drip_coffee", "ninja_footwear", "vip_card"]);
   assert.deepEqual(Object.values(TREASURE_DATA).filter((item) => item.grade === "rare").map((item) => item.id), ["sukuna_finger", "piggy_bank"]);
   assert.deepEqual(Object.values(TREASURE_DATA).filter((item) => item.grade === "legendary").map((item) => item.id),
-    ["angel_breath", "stone_mask", "nichirin_blade", "dragon_radar", "hogyoku_fragment", "shikon_fragment", "quinque_crit", "quinque_guard", "white_spirit_blessing", "oni_hammer", "premium_vip_card"]);
+    ["mystery_card", "sealed_head", "angel_breath", "stone_mask", "nichirin_blade", "dragon_radar", "hogyoku_fragment", "shikon_fragment", "quinque_crit", "quinque_guard", "white_spirit_blessing", "oni_hammer", "premium_vip_card"]);
   assert.ok(Object.values(TREASURE_DATA).every((item) => item.name && item.description && (!item.image || existsSync(item.image))));
   assert.ok(["universal_capsule", "rock_lee_weights", "dragon_radar", "hogyoku_fragment", "shikon_fragment", "drip_coffee", "quinque_guard", "quinque_crit"].every((id) => TREASURE_DATA[id].image && existsSync(TREASURE_DATA[id].image)));
 });
 
 test("every registered legendary treasure can appear in Gilgamesh's third-option offer and be claimed", () => {
-  const legendary = Object.values(TREASURE_DATA).filter((item) => item.grade === "legendary");
+  const legendary = Object.values(TREASURE_DATA).filter((item) => item.grade === "legendary" && item.rewardPool !== false);
   for (const [index, item] of legendary.entries()) {
     const member = createRunCharacterState(hero);
     const sourceId = `royal-${index}`;

@@ -82,13 +82,13 @@ test("Fate Gate starts a timed experiment even for a hero without learned skills
   const event = createAdventureEventResult(run, "fate-node", "fate_gate", () => 0);
   assert.equal(event.data.experiment, "long");
   const armed = resolveAdventureEvent(run, "fate-node", "fate_experiment");
-  assert.equal(armed.result.battlesRemaining, 7);
+  assert.equal(armed.result.battlesRemaining, 5);
   assert.equal(getTemporaryCombatModifiers(run).atkMultiplier, .8);
   assert.equal(resolveAdventureEvent(run, "fate-node", "fate_experiment"), false, "event resolution is idempotent");
 
   const unskilled = createRunCharacterState(STARTING_CHARACTERS.find((character) => character.id === "eren"), null);
   createAdventureEventResult(unskilled, "empty-fate", "fate_gate", () => 0);
-  assert.equal(resolveAdventureEvent(unskilled, "empty-fate", "fate_experiment").result.battlesRemaining, 7);
+  assert.equal(resolveAdventureEvent(unskilled, "empty-fate", "fate_experiment").result.battlesRemaining, 5);
   assert.equal(getTemporaryCombatModifiers(unskilled).atkMultiplier, .8);
 });
 

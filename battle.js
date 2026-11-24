@@ -81,6 +81,17 @@ export function initializeBattle(config = CHARACTER_DATA, options = {}) {
   });
   for (const unit of characters) {
     unit.entryPanelStats = { maxHp: unit.maxHp, atk: unit.atk, def: unit.def, spd: unit.spd };
+    if (unit.sealedCardPower) {
+      unit.sealedCardAttackBonus = unit.entryPanelStats.atk;
+      unit.sealedCardDefenseBonus = unit.entryPanelStats.def;
+      unit.atk += unit.sealedCardAttackBonus;
+      unit.def += unit.sealedCardDefenseBonus;
+      unit.sealedCardPowerActive = true;
+    }
+    unit.sealedHeadFirstAttackAvailable = Boolean(unit.sealedHead);
+    enforceDebuffImmunity(unit);
+    unit.bleedBatches = unit.bleedStacks > 0
+      ? [{ sourceId: null, targetId: unit.id, stacks: unit.bleedStacks, appliedRound: 1 }] : [];
     if (unit.id === "darkness-devil") unit.darknessPhaseBonus = 0;
     unit.quinqueGuardUses = 0;
     if (unit.whiteSpiritBlessing) unit.shieldHp = Math.max(unit.shieldHp, unit.def * 2);
@@ -112,6 +123,41 @@ export function initializeBattle(config = CHARACTER_DATA, options = {}) {
   if (state.battleId) for (const player of state.characters.filter((character) => character.team === "ally"))
     player.jinchurikiTriggered = false;
   return state;
+}
+
+function canReceiveDebuff(target) { return target?.id !== "darkness-devil"; }
+
+function enforceDebuffImmunity(target) {
+  if (canReceiveDebuff(target)) return;
+  target.bleedBatches = [];
+  for (const field of ["bleedStacks", "gunDevilBleedStacks", "burnStacks", "nightGuyBurnStacks",
+    "poisonStacks", "bulletHoleStacks", "gravityStacks", "gravityHealProgress"])
+    target[field] = 0;
+  for (const field of ["silencedThroughRound", "frozenThroughRound", "weaknessRound",
+    "gojoVulnerableUntilRound"])
+    target[field] = 0;
+  target.stunNextAction = false;
+  target.suffocating = false;
+  target.stageFourHealReduced = false;
+}
+
+function applyBleed(state, source, target, stacks, sourceKind = null) {
+  if (!canReceiveDebuff(target) || !target.alive || stacks <= 0) return 0;
+  const count = Math.floor(stacks);
+  (target.bleedBatches ??= []).push({ sourceId: source?.id ?? null, targetId: target.id,
+    stacks: count, appliedRound: state.round, sourceKind });
+  target.bleedStacks = (target.bleedStacks ?? 0) + count;
+  if (sourceKind === "gun-devil-ally")
+    target.gunDevilBleedStacks = (target.gunDevilBleedStacks ?? 0) + count;
+  return count;
+}
+
+function expireBleed(state, target) {
+  const batches = target.bleedBatches ?? [];
+  target.bleedBatches = batches.filter((entry) => state.round - entry.appliedRound < 5);
+  target.bleedStacks = target.bleedBatches.reduce((total, entry) => total + entry.stacks, 0);
+  target.gunDevilBleedStacks = target.bleedBatches.filter((entry) => entry.sourceKind === "gun-devil-ally")
+    .reduce((total, entry) => total + entry.stacks, 0);
 }
 
 export function getActionOrder(state) {
@@ -262,7 +308,7 @@ function applyTrialDamage(state, target, requested, kind = "attack", quinqueChec
   if ((target.chakraClones ?? 0) > 10) amount = Math.floor(amount * .85);
   const makimaGuarded = target.id === "makima" && state.characters.some((unit) => unit.stageThreeMinion && unit.alive);
   if (makimaGuarded)
-    amount = Math.floor(amount * .6);
+    amount = Math.floor(amount * .3);
   let odinReduction = null;
   let odinReductionVisual = false;
   if (target.trialPassive === "odin") {
@@ -1093,7 +1139,9 @@ export function executeAttack(state, attacker, target, random = Math.random, att
   if (attacker.normalPassiveId === "lubu" && state.round === 1 && isNormalAttack) skillAttackPower *= 2;
   if (attacker.stageThreeKind === "quanxi") skillAttackPower += Math.floor((target.maxHp - target.currentHp) * .5);
   const armamentTrueDamage = isNormalAttack && attacker.extraPassiveSkillIds?.includes("armament-haki");
-  const targetEffectiveDef = edwardTrueDamage || attacker.hakariTrueDamage ? 0 : combatDefense(target, state.round ?? 1);
+  const sealedHeadTrueDamage = Boolean(attacker.sealedHeadFirstAttackAvailable);
+  if (sealedHeadTrueDamage) attacker.sealedHeadFirstAttackAvailable = false;
+  const targetEffectiveDef = edwardTrueDamage || attacker.hakariTrueDamage || sealedHeadTrueDamage ? 0 : combatDefense(target, state.round ?? 1);
   const guyDefenseIgnore = attacker.id === "might-guy" && attacker.spd >= 800 ? .2 : 0;
   if (guyDefenseIgnore) skillAttackPower += attacker.spd * .5;
   const ignoredDef = skill?.ignoreDefenseFromOwnDef
@@ -1109,10 +1157,10 @@ export function executeAttack(state, attacker, target, random = Math.random, att
         : Math.max(guyDefenseIgnore, skill?.ignoreDefenseFraction ?? 0))) },
     skillMultiplier * (critical ? critMultiplier : 1));
   if (attackOptions.borosSecondary) damage = Math.floor(damage * .4);
-  if (target.passiveSkillId === "gojo-infinity" && isNormalAttack) damage = Math.floor(damage * .1);
+  if (target.passiveSkillId === "gojo-infinity" && isNormalAttack) damage = Math.floor(damage * .4);
   if (damage > 0 && (target.gojoVulnerableUntilRound ?? 0) > 0 &&
       target.gojoVulnerableUntilRound >= state.round)
-    damage = Math.floor(damage * 1.4);
+    damage = Math.floor(damage * 1.15);
   if (damage > 0 && attacker.stageFourVariant && ["mahito", "falling-devil", "aging-devil"].includes(attacker.id) &&
       (attacker.id === "mahito" ? target.sukunaFingerCount : target.gunFragmentCount))
     damage = Math.floor(damage * 1.2);
@@ -1158,9 +1206,9 @@ export function executeAttack(state, attacker, target, random = Math.random, att
   if (trialDamage.makimaImmune || trialDamage.odinImmune || trialDamage.delayedDamage || trialDamage.heraclesHitsRemaining != null ||
       trialDamage.pathsImmune || trialDamage.cloneSpent || trialDamage.damageAdjusted) damage = trialDamage.dealt;
   const actualDamage = trialDamage.emergencyHeal || trialDamage.nightGuyTriggered ? trialDamage.dealt : targetHpBefore - target.currentHp;
-  if (attacker.id === "bomb-demon" && attacker.stageFourVariant && !dodged && target.alive)
+  if (canReceiveDebuff(target) && attacker.id === "bomb-demon" && attacker.stageFourVariant && !dodged && target.alive)
     target.stageFourHealReduced = true;
-  if (skill?.id === "gojo-hollow" && !dodged && target.alive && target.currentHp > 0)
+  if (canReceiveDebuff(target) && skill?.id === "gojo-hollow" && !dodged && target.alive && target.currentHp > 0)
     target.gojoVulnerableUntilRound = state.round + (skill.vulnerabilityRounds ?? 1);
   let summonerHealedAmount = 0;
   const summoner = attacker.summonerId && state.characters.find((unit) => unit.id === attacker.summonerId);
@@ -1199,26 +1247,25 @@ export function executeAttack(state, attacker, target, random = Math.random, att
   const burnStacksBefore = target.burnStacks ?? 0;
   const bleedStacksBefore = target.bleedStacks ?? 0;
   if (attacker.id === "gun-devil-ally" && isNormalAttack && !dodged && !died && target.team !== attacker.team) {
-    target.bleedStacks = (target.bleedStacks ?? 0) + 1;
-    target.gunDevilBleedStacks = (target.gunDevilBleedStacks ?? 0) + 1;
+    applyBleed(state, attacker, target, 1, "gun-devil-ally");
   }
-  if (actualDamage > 0 && attacker.trialPassive === "jogo" && target.team !== attacker.team)
+  if (canReceiveDebuff(target) && actualDamage > 0 && attacker.trialPassive === "jogo" && target.team !== attacker.team)
     target.burnStacks = (target.burnStacks ?? 0) + 5;
-  if (actualDamage > 0 && attacker.oniHammer && target.team !== attacker.team) target.bleedStacks = (target.bleedStacks ?? 0) + 1;
-  if (!dodged && !died && attacker.id === "might-guy" && attacker.nightGuyActive && target.team !== attacker.team) {
+  if (actualDamage > 0 && attacker.oniHammer && target.team !== attacker.team) applyBleed(state, attacker, target, 1, "oni-hammer");
+  if (canReceiveDebuff(target) && !dodged && !died && attacker.id === "might-guy" && attacker.nightGuyActive && target.team !== attacker.team) {
     target.burnStacks = (target.burnStacks ?? 0) + 1;
     target.nightGuyBurnStacks = (target.nightGuyBurnStacks ?? 0) + 1;
   }
   if (actualDamage > 0 && attacker.trialPassive === "heracles" && !skill && target.team !== attacker.team)
-    target.bleedStacks = (target.bleedStacks ?? 0) + 1;
-  if (actualDamage > 0 && attacker.stageThreeKind === "burn") {
+    applyBleed(state, attacker, target, 1, "heracles");
+  if (canReceiveDebuff(target) && actualDamage > 0 && attacker.stageThreeKind === "burn") {
     target.burnStacks = (target.burnStacks ?? 0) + 1;
     target.stageThreeDot = true;
   }
-  if (actualDamage > 0 && !died && attacker.id === "gold-king")
+  if (canReceiveDebuff(target) && actualDamage > 0 && !died && attacker.id === "gold-king")
     target.burnStacks = (target.burnStacks ?? 0) + 1;
-  if (actualDamage > 0 && attacker.stageThreeKind === "bleed") {
-    target.bleedStacks = (target.bleedStacks ?? 0) + 1;
+  if (actualDamage > 0 && attacker.stageThreeKind === "bleed" && canReceiveDebuff(target)) {
+    applyBleed(state, attacker, target, 1, "stage-three");
     target.stageThreeDot = true;
   }
   if (actualDamage > 0 && attacker.stageThreeKind === "arima") {
@@ -1229,25 +1276,25 @@ export function executeAttack(state, attacker, target, random = Math.random, att
   const arimaWeaknessRevealed = actualDamage > 0 && arimaHitCount === 3 && target.alive;
   const arimaCritAwakened = target.stageThreeKind === "arima" && target.alive
     && targetHpBefore >= target.maxHp * .6 && target.currentHp < target.maxHp * .6;
-  const medusaStun = actualDamage > 0 && !died && attacker.normalPassiveId === "medusa" && random() < .2;
-  const byakuganSilence = actualDamage > 0 && !died && isNormalAttack && attacker.extraPassiveSkillIds?.includes("byakugan") && random() < .1;
+  const medusaStun = canReceiveDebuff(target) && actualDamage > 0 && !died && attacker.normalPassiveId === "medusa" && random() < .2;
+  const byakuganSilence = canReceiveDebuff(target) && actualDamage > 0 && !died && isNormalAttack && attacker.extraPassiveSkillIds?.includes("byakugan") && random() < .1;
   if (byakuganSilence) target.silencedThroughRound = Math.max(target.silencedThroughRound ?? 0, state.round + 1);
-  const silverStun = actualDamage > 0 && !died && attacker.id === "silver-king" && random() < .2;
-  const shijiSilence = actualDamage > 0 && !died && attacker.normalPassiveId === "shiji" && random() < .4;
-  if (actualDamage > 0 && skill?.id === "arima-pierce")
+  const silverStun = canReceiveDebuff(target) && actualDamage > 0 && !died && attacker.id === "silver-king" && random() < .2;
+  const shijiSilence = canReceiveDebuff(target) && actualDamage > 0 && !died && attacker.normalPassiveId === "shiji" && random() < .4;
+  if (canReceiveDebuff(target) && actualDamage > 0 && skill?.id === "arima-pierce")
     target.silencedThroughRound = Math.max(target.silencedThroughRound ?? 0, state.round + skill.silenceRounds - 1);
   else if (shijiSilence) target.silencedThroughRound = state.round + 1;
-  if (actualDamage > 0 && skill?.id === "odin-gungnir" && target.team !== attacker.team || medusaStun || silverStun)
+  if (canReceiveDebuff(target) && (actualDamage > 0 && skill?.id === "odin-gungnir" && target.team !== attacker.team || medusaStun || silverStun))
     target.stunNextAction = true;
   const scorpionHeals = healScorpionAllies(state, target, actualDamage);
-  if (skill?.id === "gilgamesh-enuma-elish" && attackOptions.gilgameshCast === 1 && !dodged && actualDamage > 0 && !died)
+  if (canReceiveDebuff(target) && skill?.id === "gilgamesh-enuma-elish" && attackOptions.gilgameshCast === 1 && !dodged && actualDamage > 0 && !died)
     target.weaknessRound = state.round + 1;
   const phaseChange = !died ? changeBorosPhase(state, target) : null;
   if (died && state.bombs) state.bombs = state.bombs.filter((bomb) => bomb.targetId !== target.id);
-  const bombAttached = actualDamage > 0 && !died && attacker.elitePassiveId === "killer-queen"
+  const bombAttached = canReceiveDebuff(target) && actualDamage > 0 && !died && attacker.elitePassiveId === "killer-queen"
     ? attachBomb(state, attacker, target) : null;
   const defenseFloor = Number.isFinite(skill?.defenseFloor) ? skill.defenseFloor : 0;
-  const nextDefense = !dodged && !died && (skill?.defenseReduction ?? 0) > 0
+  const nextDefense = canReceiveDebuff(target) && !dodged && !died && (skill?.defenseReduction ?? 0) > 0
     ? Math.max(defenseFloor, target.def - skill.defenseReduction)
     : target.def;
   const defenseReduced = target.def - nextDefense;
@@ -1337,8 +1384,9 @@ export function executeAttack(state, attacker, target, random = Math.random, att
     attacker.jinchurikiAttackBonus = 0;
     attacker.jinchurikiActive = false;
   }
+  enforceDebuffImmunity(target);
   return {
-    type: "attack", attackerId: attacker.id, targetId: target.id, damage, dodged, teacherBuffs,
+    type: "attack", attackerId: attacker.id, targetId: target.id, damage, dodged, teacherBuffs, sealedHeadTrueDamage,
     hit: !dodged, dodgeChance, critical, critChance, skilled: Boolean(skill),
     attackKind: directDamageSkill ? "skill" : "normal",
     attackType: skill?.attackType || attacker.attackType || "melee",
@@ -1508,7 +1556,7 @@ function resolveChakraBurst(state, attacker, target, skill, random) {
   const actualDamage = before - target.currentHp;
   const targetDied = handleDeath(target);
   const evolutionHeals = healTangCompassionFromDamage(state, attacker, actualDamage);
-  if (actualDamage > 0 && !targetDied && random() < .25) target.stunNextAction = true;
+  if (canReceiveDebuff(target) && actualDamage > 0 && !targetDied && random() < .25) target.stunNextAction = true;
   return { type: "attack", attackerId: attacker.id, attackerTeam: attacker.team, targetId: target.id,
     skillId: skill.id, skillName: "超大玉螺旋丸", skillLevel: skill.level, skilled: true,
     attackKind: "skill", attackType: "melee", chakraBurst: true, damage: trialDamage.dealt,
@@ -1725,6 +1773,11 @@ function resolveTrialRoundEnd(state) {
       if (died) break;
     }
     if (!unit.alive) continue;
+    const previousBleedStacks = unit.bleedStacks ?? 0;
+    expireBleed(state, unit);
+    if (previousBleedStacks !== unit.bleedStacks)
+      events.push({ type: "bleed-expire", round: state.round, targetId: unit.id,
+        stacks: unit.bleedStacks, gunDevilBleedStacks: unit.gunDevilBleedStacks });
     for (const [effect, stacks, ratio] of [["流血", unit.bleedStacks ?? 0, TRIAL_RULES.bleedFractionPerStack],
       ["灼烧", unit.burnStacks ?? 0, TRIAL_RULES.burnFractionPerStack],
       ["中毒", unit.poisonStacks ?? 0, TRIAL_RULES.poisonFractionPerStack]]) {
@@ -1734,8 +1787,22 @@ function resolveTrialRoundEnd(state) {
       const amount = Math.max(1, Math.floor(unit.maxHp * ratio * stacks * (stunnedBurn ? 2 : 1)));
       const result = applyTrialDamage(state, unit, amount, "dot");
       const died = handleDeath(unit);
+      const bleedHeals = [];
+      if (effect === "流血" && before > unit.currentHp) {
+        const totalStacks = unit.bleedStacks;
+        const bySource = new Map();
+        for (const batch of unit.bleedBatches) if (batch.sourceId)
+          bySource.set(batch.sourceId, (bySource.get(batch.sourceId) ?? 0) + batch.stacks);
+        for (const [sourceId, sourceStacks] of bySource) {
+          const source = state.characters.find((entry) => entry.id === sourceId && entry.alive && entry.currentHp > 0);
+          if (!source) continue;
+          const portion = Math.floor((before - unit.currentHp) * sourceStacks / totalStacks);
+          const healed = applyBattleHeal(source, Math.floor(portion * .4));
+          if (healed) bleedHeals.push({ sourceId, healed, hpAfter: source.currentHp });
+        }
+      }
       events.push({ type: "trial-dot", targetId: unit.id, round: state.round, name: effect,
-        stacks, stunnedBurn, damage: before - unit.currentHp, hpAfter: unit.currentHp,
+        stacks, stunnedBurn, damage: before - unit.currentHp, hpAfter: unit.currentHp, bleedHeals,
         maxHpAfter: unit.maxHp, targetDied: died, effect: result });
       if (effect === "中毒" && before > unit.currentHp) {
         const swamp = state.characters.find((entry) => entry.id === "swamp-giant" && entry.stageFourVariant &&
@@ -1962,6 +2029,14 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
   while (!outcome) {
     if (!resumeSameRound) state.round += 1;
     resumeSameRound = false;
+    for (const unit of state.characters) enforceDebuffImmunity(unit);
+    if (state.round === 6) for (const unit of state.characters.filter((entry) => entry.sealedCardPowerActive)) {
+      unit.atk -= unit.sealedCardAttackBonus;
+      unit.def -= unit.sealedCardDefenseBonus;
+      unit.sealedCardPowerActive = false;
+      events.push({ type: "sealed-card-power-end", round: state.round, targetId: unit.id,
+        atk: unit.atk, def: unit.def });
+    }
     // Hakari's repeated healing can create a stalemate against a high-defense party.
     // Bound synchronous pre-simulation so it cannot lock the battle UI.
     if (state.round > 80 && state.characters.some((unit) => unit.id === "hakari" && unit.alive)) {
@@ -2000,7 +2075,7 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
         const roll = 1 + Math.floor(Math.min(.999999999999, Math.max(0, Number(random()) || 0)) * 6);
         const oldAttackBonus = hakari.hakariDiceAttackBonus ?? 0;
         const oldReduction = hakari.hakariDiceReduction ?? 0;
-        const attackRatio = roll === 6 ? 3 : roll === 5 ? 1.5 : roll >= 3 ? .5 : .25;
+        const attackRatio = roll === 6 ? 1.5 : roll === 5 ? 1 : roll >= 3 ? .5 : .25;
         const baseAttack = hakari.atk - oldAttackBonus;
         hakari.hakariDiceAttackBonus = Math.floor(baseAttack * attackRatio);
         hakari.atk = baseAttack + hakari.hakariDiceAttackBonus;
@@ -2009,6 +2084,7 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
         hakari.hakariDiceRoll = roll;
         hakari.hakariTrueDamage = roll === 6;
         if (roll >= 3) {
+          hakari.bleedBatches = [];
           for (const field of ["bleedStacks", "burnStacks", "poisonStacks", "gravityStacks", "gravityHealProgress", "bulletHoleStacks", "gunDevilBleedStacks", "nightGuyBurnStacks"])
             hakari[field] = 0;
           hakari.suffocating = false;
@@ -2181,7 +2257,8 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
       }
       if (selectedSkill?.id === "swamp-poison-flask") {
         const targets = state.characters.filter((unit) => unit.team !== attacker.team && unit.alive && unit.currentHp > 0);
-        for (const target of targets) target.poisonStacks = (target.poisonStacks ?? 0) + selectedSkill.stacks;
+        for (const target of targets) if (canReceiveDebuff(target))
+          target.poisonStacks = (target.poisonStacks ?? 0) + selectedSkill.stacks;
         events.push({ type: "swamp-poison", round: state.round, attackerId: attacker.id,
           skillId: selectedSkill.id, skillName: selectedSkill.name,
           targets: targets.map((unit) => ({ id: unit.id, stacks: unit.poisonStacks })) });
@@ -2331,9 +2408,9 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
           borosSecondary: skill?.id === "boros-collapsing-star" && struck.id !== target.id,
         });
         if (!event) continue;
-        if (skill?.id === "darkness-sever" && !event.dodged) {
+        if (skill?.id === "darkness-sever" && !event.dodged && canReceiveDebuff(struck)) {
           const stacks = targetHadShield ? 15 : 10;
-          struck.bleedStacks = (struck.bleedStacks ?? 0) + stacks;
+          applyBleed(state, attacker, struck, stacks, "darkness-sever");
           event.bleedStacks = struck.bleedStacks;
           event.bleedStacksApplied = (event.bleedStacksApplied ?? 0) + stacks;
         }
@@ -2505,10 +2582,10 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
         attacker.gojoDomainUsed = true;
         attacker.gojoDomainUntilRound = state.round + 19;
         const restored = applyBattleHeal(attacker, (attacker.maxHp - attacker.currentHp) * .3);
-        for (const unit of state.characters) if (unit !== attacker && unit.alive) unit.stunNextAction = true;
+        for (const unit of state.characters) if (unit !== attacker && unit.alive && canReceiveDebuff(unit)) unit.stunNextAction = true;
         events.push({ type: "gojo-domain", round: state.round, attackerId: attacker.id,
           untilRound: attacker.gojoDomainUntilRound, restored,
-          stunnedIds: state.characters.filter((unit) => unit !== attacker && unit.alive).map((unit) => unit.id) });
+          stunnedIds: state.characters.filter((unit) => unit !== attacker && unit.alive && canReceiveDebuff(unit)).map((unit) => unit.id) });
       }
       if (attacker.elitePassiveId === "toji-heavenly-restriction" && attacker.tojiFatigued && attacker.alive && !outcome) {
         attacker.tojiRestPending = true;

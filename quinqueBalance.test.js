@@ -9,7 +9,7 @@ const unit = (id, team, extra = {}) => ({ id, name: id, team, row: "front", hp: 
   maxHp: 1000, currentHp: 1000, atk: 100, def: 0, spd: 0, critChance: 0, ...extra });
 
 test("读万卷书扣除 25% 最大 HP，抽取现有传说宝物池", () => {
-  const legendary = Object.values(TREASURE_DATA).filter((item) => item.grade === "legendary").map((item) => item.id);
+  const legendary = Object.values(TREASURE_DATA).filter((item) => item.grade === "legendary" && item.rewardPool !== false).map((item) => item.id);
   const seen = new Set();
   for (let i = 0; i < legendary.length; i += 1) {
     const run = createRunCharacterState(STARTING_CHARACTERS[0]);

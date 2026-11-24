@@ -63,14 +63,14 @@ test("local automatic balance test completes Aging Devil's interactive phases", 
   assert.ok(Number.isFinite(report.averageRemainingHpRatio));
 });
 
-test("Makima takes 40 percent less damage while a minion lives", () => {
+test("Makima takes 70 percent less damage while a minion lives", () => {
   const hero = unit("hero", "ally", { atk: 1000 });
   const makima = unit("makima", "enemy", { hp: 10000, def: 0 });
   const minion = unit("makima-bomb", "enemy", { hp: 100, stageThreeMinion: true });
   const state = initializeBattle([hero, makima, minion]);
   state.round = 1;
   const first = executeAttack(state, state.characters[0], state.characters[1], () => .99);
-  assert.equal(first.actualDamage, 600);
+  assert.equal(first.actualDamage, 300);
   state.characters[2].alive = false;
   const second = executeAttack(state, state.characters[0], state.characters[1], () => .99);
   assert.equal(second.actualDamage, 1000);

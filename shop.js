@@ -3,6 +3,7 @@ import { GIANT_SPINAL_FLUID, GUN_DEVIL_FRAGMENT, TREASURE_DATA } from "./skills.
 import { applyPassiveBookStats, applyRockLeeWeight, grantAdventureSpecialReward, grantEliteSukunaFinger, grantGiantSpinalFluid, grantGunDevilFragment, grantQuinque, learnActiveSkill, previewGrowingDrop, upgradePassiveSkill } from "./progression.js";
 import { MAX_PARTY_MEMBERS, recruitPartyMember } from "./partyRecruitment.js";
 import { SHOP_RULES } from "./shopConfig.js";
+import { activateSealedCard } from "./sealedCard.js";
 
 export const SHOP_TREASURES = Object.freeze({ ...TREASURE_DATA,
   [GIANT_SPINAL_FLUID.id]: GIANT_SPINAL_FLUID,
@@ -23,6 +24,9 @@ function shopPrice(item, category) {
   if (category.id === "book" && item?.price == null) return null;
   return item?.price ?? (item?.grade === "legendary" ? 40 : item?.grade === "rare" ? 20
     : GROWING_SHOP_IDS.has(item?.id) ? 20 : category.price);
+}
+function runShopPrice(item, category, campaign) {
+  return item?.id === "hakari_book" && campaign?.hakariBookUnlocked ? 30 : shopPrice(item, category);
 }
 
 const VIP_RULES = Object.freeze({ vip_card: { multiplier: .8, purchases: 3, shops: 2 },
@@ -76,7 +80,7 @@ export function refreshShopPrices(campaign) {
       ?? SHOP_RULES.books.find((entry) => entry.id === slot.itemId);
     if (category) {
       slot.basePrice = category.id === "medicine"
-        ? SHOP_RULES.medicinePriceByStage[campaign.stageId] : shopPrice(item, category);
+        ? SHOP_RULES.medicinePriceByStage[campaign.stageId] : runShopPrice(item, category, campaign);
       slot.price = slot.itemId === "prison_realm" ? 130 : Math.ceil(slot.basePrice * activeDiscount(campaign).multiplier);
     }
     if (item?.image) slot.image = item.image;
@@ -90,18 +94,21 @@ export function generateShopInventory(seed, stageId, options = {}) {
   const selectedIds = new Set();
   const slots = Array.from({ length: SHOP_RULES.slots }, (_, index) => {
     const available = categories.map((category) => ({ category,
-      pool: (category.id === "book" ? SHOP_RULES.books.filter((item) => item.id !== "hakari_book" || options.hakariBookUnlocked) : category.id === "medicine" ? SHOP_RULES.medicines.filter((item) => item.id === "medicine_all_stats")
+      pool: (category.id === "book" ? SHOP_RULES.books : category.id === "medicine" ? SHOP_RULES.medicines.filter((item) => item.id === "medicine_all_stats")
         : category.ids.map((id) => SHOP_TREASURES[id]).filter((item) => item &&
           (!["common", "rare", "legendary"].includes(category.id) || item.grade === category.id ||
             category.id === "legendary" && item.grade === "superlegendary")))
         .filter((item) => !selectedIds.has(item.id) && !(item.id === "prison_realm" && options.prisonRealmUnavailable) &&
+          !(item.id === "sealed_head" && !options.sealedHeadUnlocked) &&
+          !(item.id === "mystery_card" && options.mysteryCardOwned) &&
+          !(item.id === "sealed_head" && options.sealedHeadOwned) &&
           (category.id === "medicine" || Number.isFinite(shopPrice(item, category))))
     })).filter((entry) => entry.pool.length > 0);
     if (!available.length) throw new Error(`商店可用商品不足 ${SHOP_RULES.slots} 件`);
     const totalWeight = available.reduce((sum, entry) => sum + entry.category.weight, 0);
     let roll = random() * totalWeight;
     const { category, pool } = available.find((entry) => (roll -= entry.category.weight) < 0) ?? available.at(-1);
-    const hakariBook = category.id === "book" && options.hakariBookUnlocked && !selectedIds.has("hakari_book")
+    const hakariBook = category.id === "book" && !selectedIds.has("hakari_book")
       ? pool.find((entry) => entry.id === "hakari_book") : null;
     const regularBooks = hakariBook ? pool.filter((entry) => entry.id !== "hakari_book") : pool;
     const item = hakariBook && (!regularBooks.length || random() < .1) ? hakariBook : draw(random, regularBooks);
@@ -109,7 +116,7 @@ export function generateShopInventory(seed, stageId, options = {}) {
     return { index, categoryId: category.id, itemId: item?.id ?? null,
       name: item?.name ?? (category.id === "book" ? "技能书待配置" : "状态药物待配置"),
       image: item?.image ?? null, description: item?.description ?? "待配置／不可购买",
-      price: category.id === "medicine" ? SHOP_RULES.medicinePriceByStage[stageId] : shopPrice(item, category),
+      price: category.id === "medicine" ? SHOP_RULES.medicinePriceByStage[stageId] : item.id === "hakari_book" && options.hakariBookUnlocked ? 30 : shopPrice(item, category),
       available: true, placeholderArt: ["book", "medicine"].includes(category.id), purchased: false };
   });
   if (options.prisonRealmGuaranteed && !selectedIds.has("prison_realm")) {
@@ -141,6 +148,14 @@ function grantTreasure(member, slot, sourceId, stageId) {
   else if (slot.itemId === GUN_DEVIL_FRAGMENT.id) effect = grantGunDevilFragment(member, sourceId, 1);
   else if (slot.itemId === TREASURE_DATA.sukuna_finger.id) effect = grantEliteSukunaFinger(member, sourceId, 1);
   else if (slot.itemId === "drip_coffee") effect = grantAdventureSpecialReward(member, sourceId, slot.itemId);
+  else if (slot.itemId === "sealed_head") {
+    if (member.consumedActions.includes(`shop-treasure:${sourceId}`)) return false;
+    member.consumedActions.push(`shop-treasure:${sourceId}`);
+    const gain = Math.max(1, Math.floor(member.maxHp * .1));
+    member.maxHp += gain;
+    effect = { ...TREASURE_DATA.sealed_head, maxHp: gain, sourceId };
+    member.permanentEffects.push(effect);
+  }
   else if (["quinque_guard", "quinque_crit"].includes(slot.itemId)) effect = grantQuinque(member, sourceId, slot.itemId);
   else {
     const item = SHOP_TREASURES[slot.itemId];
@@ -173,6 +188,8 @@ export function buyShopItem(campaign, index, recipientId = campaign?.playerId, r
         (campaign.partyIds.length >= MAX_PARTY_MEMBERS && (!replaceId || replaceId === campaign.playerId ||
           replaceId === recipientId || !campaign.partyIds.includes(replaceId))))) ||
       (slot.itemId === "heavenly_restriction_book" && recipientId === "tang") ||
+      (slot.itemId === "sealed_head" && (!campaign.sealedCard || campaign.sealedCard.headOwnerId)) ||
+      (slot.itemId === "mystery_card" && campaign.sealedCard) ||
       (slot.categoryId === "medicine" && (campaign.shopMedicines ?? []).some((effect) =>
         effect.recipientId === recipientId && effect.id === slot.itemId && effect.battlesLeft > 0)) ||
       !Number.isFinite(slot.price) || slot.price <= 0 || (campaign.essence ?? 0) < slot.price) return false;
@@ -210,6 +227,14 @@ export function buyShopItem(campaign, index, recipientId = campaign?.playerId, r
   }
   campaign.essence -= chargedPrice;
   slot.purchased = true;
+  if (slot.itemId === "mystery_card") {
+    campaign.sealedCard = { cardOwnerId: recipientId, headOwnerId: null, limbs: [], powered: false };
+    campaign.sealedCardMessage = TREASURE_DATA.mystery_card.description;
+  }
+  if (slot.itemId === "sealed_head") {
+    campaign.sealedCard.headOwnerId = recipientId;
+    activateSealedCard(campaign);
+  }
   if (slot.itemId === "vip_card" || slot.itemId === "premium_vip_card") {
     if (discount.kind === "ticket") campaign.vipTrialTicket.used = true;
     activateVipCard(campaign, slot.itemId);

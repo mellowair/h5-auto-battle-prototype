@@ -5,7 +5,7 @@ const copy = (value) => value == null ? value : JSON.parse(JSON.stringify(value)
 const finite = (value, fallback = 0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
 const rngIndex = (length, random) => Math.min(length - 1, Math.floor(Math.max(0, Math.min(0.999999999999, finite(random(), 0))) * length));
 const has = (list, value) => Array.isArray(list) && list.includes(value);
-const SINGLE_ENCOUNTER_EVENTS = new Set(["death_note", "death_note_2", "fate_gate", "fate_gate_2", "giant_encirclement", "kings_treasury", "gamble", "gamble_2", "found_money", "devil_bargain"]);
+const SINGLE_ENCOUNTER_EVENTS = new Set(["death_note", "death_note_2", "fate_gate", "fate_gate_2", "giant_encirclement", "kings_treasury", "gamble", "gamble_2", "found_money", "devil_bargain", "slot_machine"]);
 
 function ensureRunState(state) {
   if (!state || typeof state !== "object") throw new TypeError("runCharacterState is required");
@@ -141,7 +141,7 @@ export function createTreasureOffer(runState, sourceId, tier, random = Math.rand
   if (record?.eventId !== "kings_treasury" || !["small", "royal"].includes(tier)) return false;
   if (record.data.treasureOffer) return copy(record.data.treasureOffer);
   const grade = { small: "common", royal: "legendary" }[tier];
-  const pool = Object.values(TREASURE_DATA).filter((treasure) => treasure.grade === grade).map((treasure) => treasure.id);
+  const pool = Object.values(TREASURE_DATA).filter((treasure) => treasure.grade === grade && treasure.rewardPool !== false).map((treasure) => treasure.id);
   if (pool.length < 2) return false;
   const choices = [];
   while (choices.length < 2) choices.push(pool.splice(rngIndex(pool.length, random), 1)[0]);
@@ -752,8 +752,8 @@ function applySharedEventEffect(runState, sourceId, result) {
   if (result.gains) for (const gain of result.gains) runState[gain.stat] += gain.amount;
 }
 
-const FATE_EXPERIMENTS = Object.freeze({ long: { battles: 7, multiplier: .8 },
-  medium: { battles: 5, multiplier: .9 }, short: { battles: 3, multiplier: .95 } });
+const FATE_EXPERIMENTS = Object.freeze({ long: { battles: 5, multiplier: .8 },
+  medium: { battles: 3, multiplier: .9 }, short: { battles: 1, multiplier: .95 } });
 
 function startFateExperiment(runState, partyStates, sourceId, type) {
   const rule = FATE_EXPERIMENTS[type];
@@ -1050,7 +1050,7 @@ export function resolveAdventureEvent(runState, sourceId, choiceId = null, rando
       runState.maxHp = Math.max(1, Math.floor(before * .75));
       const maxHpLoss = before - runState.maxHp;
       runState.currentHp = Math.min(runState.currentHp, runState.maxHp);
-      const ids = Object.values(TREASURE_DATA).filter((item) => item.grade === "legendary").map((item) => item.id);
+      const ids = Object.values(TREASURE_DATA).filter((item) => item.grade === "legendary" && item.rewardPool !== false).map((item) => item.id);
       const treasureId = ids[rngIndex(ids.length, random)];
       const treasure = grantEventTreasure(runState, `${sourceId}:legendary`, treasureId, stageId, "死亡笔记奇遇");
       if (!treasure) return false;

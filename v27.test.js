@@ -68,6 +68,6 @@ test("Piggy Bank grants one capped interest payment after elite and boss wins", 
   assert.equal(campaign.essence, 210);
 });
 
-test("entry page displays version 2.7", () => {
-  assert.match(readFileSync("index.html", "utf8"), /当前版本：2\.7/);
+test("entry page displays version 2.8", () => {
+  assert.match(readFileSync("index.html", "utf8"), /当前版本：2\.8/);
 });

@@ -121,7 +121,8 @@ test("slot machine appears from stage three, ties reroll without another stake, 
     .every((path) => existsSync(new URL(path, import.meta.url))));
   const campaign = slotFixture([.1, .5, .1, .99]); // 4–4 tie, then 4–6 win.
   assert.ok(!getAvailableAdventureEventIds(campaign.runCharacterState, 1, [campaign.runCharacterState], 2).includes("slot_machine"));
-  assert.ok(getAvailableAdventureEventIds(campaign.runCharacterState, 1, [campaign.runCharacterState], 3).includes("slot_machine"));
+  assert.equal(campaign.pendingEvent.eventId, "slot_machine");
+  assert.ok(!getAvailableAdventureEventIds(campaign.runCharacterState, 1, [campaign.runCharacterState], 3).includes("slot_machine"));
   assert.equal(resolveSlotMachineChoice(campaign, "slot_all_in").bet, 40);
   assert.equal(campaign.essence, 0);
   assert.equal(resolveSlotMachineChoice(campaign, "slot_roll").outcome, "tie");
@@ -195,7 +196,7 @@ test("Hakari rolls every three rounds, jackpot is 50 percent reduction and heals
     [[1, 6, .5], [4, 6, .5], [7, 6, .5]]);
   const heals = result.events.filter((event) => event.type === "hakari-heal");
   assert.deepEqual(heals.map((event) => event.round), rolls.map((event) => event.round));
-  assert.ok(rolls.every((event) => event.atk === 40));
+  assert.ok(rolls.every((event) => event.atk === 25));
 });
 
 test("Hakari's six dice faces apply the correct independent passive tier", () => {
@@ -206,7 +207,7 @@ test("Hakari's six dice faces apply the correct independent passive tier", () =>
     ], () => (roll - .5) / 6, { playerId: "hero" });
     const event = result.events.find((entry) => entry.type === "hakari-roll");
     assert.deepEqual([event.round, event.roll, event.attackBonus, event.damageReduction, event.jackpot],
-      [1, roll, [2, 2, 5, 5, 15, 30][roll - 1], roll === 6 ? .5 : roll === 5 ? .25 : roll >= 3 ? .2 : 0, roll === 6]);
+      [1, roll, [2, 2, 5, 5, 10, 15][roll - 1], roll === 6 ? .5 : roll === 5 ? .25 : roll >= 3 ? .2 : 0, roll === 6]);
   }
 });
 

@@ -20,12 +20,12 @@ function party() {
   return campaign;
 }
 
-test("Hakari book is locked until victory and uses a separate battle-opening roll", () => {
-  assert.equal(SHOP_RULES.books.find((book) => book.id === "hakari_book")?.price, 100);
-  for (let seed = 0; seed < 100; seed += 1)
-    assert.ok(!generateShopInventory(`locked-${seed}`, 3).some((slot) => slot.itemId === "hakari_book"));
+test("Hakari book is available before victory and uses a separate battle-opening roll", () => {
+  assert.equal(SHOP_RULES.books.find((book) => book.id === "hakari_book")?.price, 80);
+  assert.ok(Array.from({ length: 200 }, (_, seed) => generateShopInventory(`locked-${seed}`, 3))
+    .some((slots) => slots.some((slot) => slot.itemId === "hakari_book" && slot.price === 80)));
   assert.ok(Array.from({ length: 200 }, (_, seed) => generateShopInventory(`unlocked-${seed}`, 3,
-    { hakariBookUnlocked: true })).some((slots) => slots.some((slot) => slot.itemId === "hakari_book")));
+    { hakariBookUnlocked: true })).some((slots) => slots.some((slot) => slot.itemId === "hakari_book" && slot.price === 30)));
   for (let roll = 1; roll <= 6; roll += 1) {
     let first = true;
     const result = simulateBattle([

@@ -6,6 +6,7 @@ import { MAX_PARTY_MEMBERS, recruitPartyMember as recruitPartyMemberInternal } f
 import { activateVipCard, buyShopItem, essenceRewardForBattle, generateShopInventory, previewShopItem, registerShopEntry } from "./shop.js";
 import { GIANT_SPINAL_FLUID, GUN_DEVIL_FRAGMENT, SKILL_DATA, TREASURE_DATA } from "./skills.js";
 import { SHOP_RULES } from "./shopConfig.js";
+import { grantSealedLimb } from "./sealedCard.js";
 import { createSeededRandom, generateRouteMap, ROUTE_MAP_FINAL_STEP } from "./routeMap.js";
 import {
   applyAdventureBattleBonusReward, applyAdventureBattleStatReward, applyBattleBonusReward, applyPassiveBookStats,
@@ -495,6 +496,8 @@ export function prepareBattle(campaign) {
       sukunaFingerCount: state.permanentEffects?.filter((effect) => effect.id === "sukuna_finger").length ?? 0,
       gunFragmentCount: state.permanentEffects?.filter((effect) => effect.id === "gun_devil_fragment").length ?? 0,
       oniHammer: state.permanentEffects?.some((effect) => effect.id === "oni_hammer") ?? false,
+      sealedHead: state.permanentEffects?.some((effect) => effect.id === "sealed_head") ?? false,
+      sealedCardPower: state.permanentEffects?.some((effect) => effect.id === "card_power") ?? false,
       quinqueCrit: state.permanentEffects?.some((effect) => effect.id === "quinque_crit") ?? false,
       shikonOverhealShield: state.permanentEffects?.some((effect) => effect.id === "shikon_fragment") ?? false,
       unavoidableAttack: treasureModifiers.unavoidableAttack,
@@ -1047,6 +1050,7 @@ export function finishBattle(campaign, outcome, playerHp, battleEvents = [], fin
     campaign.completedBattles += 1; campaign.playerHp = campaign.runCharacterState.currentHp;
     awardPiggyBankInterest(campaign, campaign.currentBattle);
     if (!campaign.guyChallenge.rewarded) campaign.pendingEightGatesReward = true;
+    grantSealedLimb(campaign, "night_guy");
     campaign.settlementNext = "guy_win"; campaign.status = "settlement";
     return { status: "settlement", next: "guy_win" };
   }
@@ -1072,6 +1076,7 @@ export function finishBattle(campaign, outcome, playerHp, battleEvents = [], fin
       awardPiggyBankInterest(campaign, campaign.currentBattle);
     }
     if (!campaign.hiddenBoss.apocalypseRewarded) campaign.pendingApocalypseReward = true;
+    grantSealedLimb(campaign, "yoru");
     campaign.settlementNext = "hidden_boss_win";
     campaign.status = "settlement";
     return { status: "settlement", next: "hidden_boss_win" };
@@ -1082,7 +1087,10 @@ export function finishBattle(campaign, outcome, playerHp, battleEvents = [], fin
   applyAngelBreathBattleRecovery(campaign);
   campaign.playerHp = campaign.runCharacterState.currentHp;
   applyVictoryTreasureGrowth(campaign);
-  if (campaign.currentBattle?.hiddenArima) restoreChallengeHpSnapshot(campaign);
+  if (campaign.currentBattle?.hiddenArima) {
+    restoreChallengeHpSnapshot(campaign);
+    grantSealedLimb(campaign, "arima");
+  }
   campaign.completedBattles += 1;
   campaign.consecutiveWithoutBattle = 0;
   const makimaRewardPending = campaign.currentBattle?.enemies?.includes("makima") && !campaign.devBattleOnly && !campaign.makimaRewardClaimed;
@@ -1657,6 +1665,9 @@ export function chooseRoute(campaign, nodeId) {
       campaign.activeShop = { nodeId: node.id, stageId: campaign.stageId,
         slots: generateShopInventory(`${campaign.routeMap.seed}:${node.id}`, campaign.stageId,
           { hakariBookUnlocked: Boolean(campaign.hakariBookUnlocked),
+            sealedHeadUnlocked: Boolean(campaign.sealedCard),
+            sealedHeadOwned: Boolean(campaign.sealedCard?.headOwnerId),
+            mysteryCardOwned: Boolean(campaign.sealedCard),
             prisonRealmGuaranteed: campaign.essence >= 130 && !campaign.partyIds.includes("gojo"),
             prisonRealmUnavailable: campaign.partyIds.includes("gojo") }), purchases: [] };
       campaign.status = "shop";
@@ -1686,11 +1697,16 @@ export function chooseRoute(campaign, nodeId) {
         const forceTreasury = campaign.stageId === 2 && moneyChain?.pending && !moneyChain.forced && campaign.stage2AdventureCount === 3;
         const leftGamble = Object.values(campaign.runCharacterState.eventResults).some((entry) =>
           ["gamble", "gamble_2"].includes(entry.eventId) && entry.status === "completed" && entry.result?.quit);
-        const forceSlotMachine = campaign.stageId === 3 && campaign.stage3AdventureCount === 2 && leftGamble;
-        const eventId = campaign.localTestStoryFlow && campaign.stageId === 4 && node.id === "stage4-fork-1-right-1"
-          ? "slot_machine" : forceSlotMachine ? "slot_machine" : forceTreasury ? "kings_treasury" : chooseAdventureEventId(campaign.runCharacterState,
-          campaign.random, campaign.step, partyStates, campaign.stageId,
-          campaign.stageId === 2 && moneyChain?.pending && !moneyChain.forced ? ["kings_treasury"] : []);
+        const eligible = getAvailableAdventureEventIds(campaign.runCharacterState,
+          campaign.step, partyStates, campaign.stageId);
+        const forceSlotMachine = campaign.stageId === 3 && campaign.stage3AdventureCount === 2 && leftGamble && eligible.includes("slot_machine");
+        const stageFourSlot = campaign.stageId === 4 && eligible.includes("slot_machine") &&
+          (eligible.length === 1 || campaign.random() < .5);
+        const eventId = forceSlotMachine || stageFourSlot ? "slot_machine"
+          : forceTreasury ? "kings_treasury" : chooseAdventureEventId(campaign.runCharacterState,
+            campaign.random, campaign.step, partyStates, campaign.stageId,
+            [...(campaign.stageId === 2 && moneyChain?.pending && !moneyChain.forced ? ["kings_treasury"] : []),
+              ...(campaign.stageId === 4 ? ["slot_machine"] : [])]);
         campaign.pendingEvent = createAdventureEventResult(campaign.runCharacterState, node.id, eventId, campaign.random, partyStates, campaign.stageId);
         if (forceTreasury && campaign.pendingEvent) {
           moneyChain.forced = true;
