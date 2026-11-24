@@ -188,6 +188,13 @@ export function grantEventTreasure(member, sourceId, treasureId, stageId, source
   if (treasureId === GIANT_SPINAL_FLUID.id) result = grantGiantSpinalFluid(member, sourceId, stageId);
   else if (treasureId === GUN_DEVIL_FRAGMENT.id) result = grantGunDevilFragment(member, sourceId, stageId);
   else if (treasureId === "sukuna_finger") result = grantEliteSukunaFinger(member, sourceId, stageId);
+  else if (TREASURE_DATA[treasureId]?.grade === "rare") {
+    const treasure = TREASURE_DATA[treasureId];
+    if (!recordAction(member, makeActionKey("rare-treasure", sourceId))) return false;
+    result = { id: treasure.id, name: treasure.name, description: treasure.description,
+      sourceId, sourceLabel, stageId, acquisitionCount: member.permanentEffects.filter((effect) => effect.id === treasureId).length + 1 };
+    member.permanentEffects.push(result);
+  }
   else {
     const treasure = TREASURE_DATA[treasureId];
     if (!treasure) return false;
@@ -1197,7 +1204,7 @@ export function previewGrowingDrop(member, dropId, stageId = 1) {
   const acquisitionCount = member.permanentEffects.filter((effect) => effect.id === dropId).length + 1;
   // Each stage and repeat adds exactly one fifth of the base value.
   // Integer arithmetic avoids truncating 359.999... to 359.
-  const multiplierFifths = 5 + (stageId - 1) + (acquisitionCount - 1);
+  const multiplierFifths = 5 + Math.min(5, (stageId - 1) + (acquisitionCount - 1));
   const gain = (value) => Math.floor(value * multiplierFifths / 5);
   const maxHp = base.maxHp > 0 ? gain(base.maxHp) : base.maxHp;
   const atk = base.atk > 0 ? gain(base.atk) : base.atk ?? 0;

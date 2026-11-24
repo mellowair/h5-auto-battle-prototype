@@ -7,17 +7,18 @@ export const SHOP_RULES = Object.freeze({
   categories: Object.freeze([
     { id: "common", weight: 30, price: 15, ids: ["magic_conch", "odm_gear", "universal_capsule", "rock_lee_weights", "drip_coffee", "vip_card", "ninja_footwear"] },
     { id: "medicine", weight: 30, price: null, ids: [] },
-    { id: "rare", weight: 10, price: 20, ids: ["sukuna_finger", "gun_devil_fragment", "giant_spinal_fluid"] },
+    { id: "rare", weight: 10, price: 20, ids: ["sukuna_finger", "gun_devil_fragment", "giant_spinal_fluid", "piggy_bank"] },
     { id: "legendary", weight: 10, price: 40, ids: ["angel_breath", "stone_mask", "nichirin_blade", "dragon_radar", "hogyoku_fragment", "shikon_fragment", "quinque_crit", "quinque_guard", "premium_vip_card", "white_spirit_blessing", "oni_hammer", "prison_realm"] },
     { id: "book", weight: 20, price: 40, ids: [] },
   ]),
   // A future medicine has {id,name,image,description,battles:1|2,modifiers,stackable}.
-  medicines: Object.freeze([1, 2, 3, 4].flatMap((stageId) => ["atk", "def"].map((stat) => ({
-    id: `medicine_${stat}_${stageId}`, stageId, name: stat === "atk" ? "攻击药剂" : "防御药剂",
-    image: "assets/shop/potion.png",
-    description: `下一场战斗 ${stat.toUpperCase()} +${stageId * 10 + 10}；战斗结束后失效。`,
-    battles: 1, modifiers: { [stat]: stageId * 10 + 10 }, stackable: false,
-  })))),
+  medicines: Object.freeze([{ id: "medicine_all_stats", name: "全能药剂", image: "assets/shop/potion.png",
+    description: "下一场战斗最大 HP、ATK、DEF、SPD 均增加 5%；战斗结束后失效。",
+    battles: 1, modifiers: { allStatsMultiplier: 1.05 }, stackable: false },
+    ...[1, 2, 3, 4].flatMap((stageId) => ["atk", "def"].map((stat) => ({
+      id: `medicine_${stat}_${stageId}`, stageId, name: stat === "atk" ? "攻击药剂" : "防御药剂",
+      image: "assets/shop/potion.png", description: `下一场战斗 ${stat.toUpperCase()} +${stageId * 10 + 10}；战斗结束后失效。`,
+      battles: 1, modifiers: { [stat]: stageId * 10 + 10 }, stackable: false }))) ]),
   // A future book has {id,name,image,description,skillId,skillType,characterIds}.
   books: Object.freeze([
     { id: "hakari_book", name: "坐杀搏徒", grade: "eternal", image: "assets/shop/skill-book.png", effectImage: "assets/events/slot-dice.svg", price: 100,

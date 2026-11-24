@@ -7,7 +7,8 @@ import { advanceStageTransition, beginGuyCampfireChallenge, beginJourney, beginS
   claimMakimaPassiveReward, claimMakimaSkillReward, claimMakimaStatReward,
   claimMakimaTreasureReward, claimStageTwoStatReward, completeSettlement, createCampaign,
   finishBattle, finishGuyIntro, getCampaignRewardOffer, getMakimaRewardOffer,
-  getStageTransitionChoices, prepareBattle, selectStartingCharacter, startCampaign } from "./campaign.js";
+  getStageTransitionChoices, prepareBattle, resolveStageTwoCampfire, resumeHiddenBossAtCampfire,
+  selectStartingCharacter, startCampaign } from "./campaign.js";
 import { ELITE_ENEMY_DATA, STARTING_CHARACTERS } from "./characters.js";
 import { createRunCharacterState } from "./progression.js";
 import { SHOP_RULES } from "./shopConfig.js";
@@ -19,7 +20,7 @@ const unit = (id, team, extra = {}) => ({ id, name: id, team, row: "front", posi
 
 test("Might Guy uses his stage-two panel and actual supplied frames", () => {
   const guy = ELITE_ENEMY_DATA.find((entry) => entry.id === "might-guy");
-  assert.deepEqual([guy.hp, guy.atk, guy.def, guy.spd], [3500, 320, 140, 300]);
+  assert.deepEqual([guy.hp, guy.atk, guy.def, guy.spd], [2800, 320, 140, 300]);
   assert.ok(existsSync(guy.asset));
   assert.ok(existsSync(guy.animations.meleeAttack.frames.attack));
   assert.ok(existsSync(guy.animations.speedBoost.frames.cast));
@@ -48,16 +49,16 @@ test("Night Guy flashes through three authored strikes in one round at triple SP
 
 test("Night Guy transforms once below 30 percent, pays one percent per attack and applies burn", () => {
   const hero = unit("hero", "ally", { hp: 12000, maxHp: 12000, currentHp: 12000, atk: 4000, spd: 1000 });
-  const guy = unit("might-guy", "enemy", { hp: 3500, maxHp: 3500, currentHp: 3500,
+  const guy = unit("might-guy", "enemy", { hp: 3000, maxHp: 3000, currentHp: 3000,
     atk: 320, def: 140, spd: 300, nightGuyEligible: true });
   const result = simulateBattle([hero, guy], () => .99);
   const transformations = result.events.filter((event) => event.type === "night-guy-transform");
   assert.equal(transformations.length, 1);
-  assert.equal(transformations[0].maxHp, 4000);
-  assert.equal(transformations[0].currentHp, 4000);
+  assert.equal(transformations[0].maxHp, 3500);
+  assert.equal(transformations[0].currentHp, 3500);
   const costs = result.events.filter((event) => event.type === "night-guy-cost");
   assert.ok(costs.length > 0);
-  assert.ok(costs.every((event) => event.amount === 40));
+  assert.ok(costs.every((event) => event.amount === 35));
   assert.ok(result.events.some((event) => event.attackerId === "might-guy" && event.burnStacksApplied > 0 && event.nightGuyBurnStacks > 0));
   assert.ok(result.events.some((event) => event.type === "trial-dot" && event.name === "灼烧" && event.damage > 0));
 });
@@ -76,12 +77,12 @@ test("Eight Gates grants a second complete action after its round-four speed che
   assert.equal(getActionOrder(state).filter((entry) => entry.id === "hero").length, 2);
 });
 
-test("Makima is immune before all four minion deaths, including true-damage style calls", () => {
+test("Makima loses her minion guard when no living minion remains", () => {
   const hero = unit("hero", "ally", { atk: 2000, spd: 1000 });
   const makima = unit("makima", "enemy", { hp: 3700, maxHp: 3700, currentHp: 3700, def: 160 });
   const state = initializeBattle([hero, makima]);
   const first = executeAttack(state, state.characters[0], state.characters[1], () => .99);
-  assert.equal(first.actualDamage, 0);
+  assert.ok(first.actualDamage > 0);
   state.makima.deadMinions = ["makima-bomb", "flamethrower-devil", "katana-devil", "quanxi"];
   const next = executeAttack(state, state.characters[0], state.characters[1], () => .99);
   assert.ok(next.actualDamage > 0);
@@ -196,6 +197,7 @@ test("Might Guy elite drop unlocks a one-time campfire challenge and Eight Gates
   campaign.currentBattle.enemyNames = { "might-guy": "迈特凯" };
   const eliteGuy = prepareBattle(campaign).roster.find((member) => member.id === "might-guy");
   assert.equal(eliteGuy.nightGuyEligible, false);
+  assert.equal(eliteGuy.maxHp, 2800);
   const ordinaryFight = simulateBattle([
     unit("hero", "ally", { hp: 12000, maxHp: 12000, currentHp: 12000, atk: 5000, spd: 1000 }),
     { ...eliteGuy, critChance: 0 },
@@ -229,10 +231,16 @@ test("Might Guy elite drop unlocks a one-time campfire challenge and Eight Gates
   assert.equal(canChallengeGuyAtCampfire(campaign), false);
   const prepared = prepareBattle(campaign);
   assert.equal(prepared.roster.find((member) => member.id === "might-guy").nightGuyEligible, true);
+  assert.equal(prepared.roster.find((member) => member.id === "might-guy").maxHp, 3000);
   assert.equal(finishBattle(campaign, "victory", campaign.playerHp).next, "guy_win");
   assert.equal(completeSettlement(campaign), null);
   assert.ok(claimEightGatesReward(campaign, recipientId));
   assert.equal(claimEightGatesReward(campaign, recipientId), false);
-  assert.equal(completeSettlement(campaign), "route");
+  assert.equal(completeSettlement(campaign), "event");
   assert.equal(campaign.guyChallenge.resolved, true);
+  assert.equal(campaign.activeNode.id, camp.id);
+  assert.equal(campaign.activeNode.hiddenChallengeUsed, true);
+  campaign.hiddenBoss = { unlocked: true, resolved: false, attempted: false };
+  assert.equal(resumeHiddenBossAtCampfire(campaign), false);
+  assert.ok(resolveStageTwoCampfire(campaign, "rest"));
 });

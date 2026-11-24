@@ -63,17 +63,17 @@ test("local automatic balance test completes Aging Devil's interactive phases", 
   assert.ok(Number.isFinite(report.averageRemainingHpRatio));
 });
 
-test("Makima remains immune through both minion waves and takes full damage after all four die", () => {
+test("Makima takes 40 percent less damage while a minion lives", () => {
   const hero = unit("hero", "ally", { atk: 1000 });
   const makima = unit("makima", "enemy", { hp: 10000, def: 0 });
   const minion = unit("makima-bomb", "enemy", { hp: 100, stageThreeMinion: true });
   const state = initializeBattle([hero, makima, minion]);
   state.round = 1;
   const first = executeAttack(state, state.characters[0], state.characters[1], () => .99);
-  assert.equal(first.actualDamage, 0);
+  assert.equal(first.actualDamage, 600);
   state.characters[2].alive = false;
   const second = executeAttack(state, state.characters[0], state.characters[1], () => .99);
-  assert.equal(second.actualDamage, 0);
+  assert.equal(second.actualDamage, 1000);
   state.makima.deadMinions = ["makima-bomb", "flamethrower-devil", "katana-devil", "quanxi"];
   const final = executeAttack(state, state.characters[0], state.characters[1], () => .99);
   assert.equal(final.actualDamage, 1000);
@@ -141,6 +141,19 @@ test("Silver King bottles the living ally with the highest actual damage at roun
   assert.equal(result.events.filter((event) => event.type === "silver-bottle" && event.round < 4).length, 0);
   assert.equal(bottles[0].targetId, "partner");
   assert.equal(result.finalCharacters.find((entry) => entry.id === "partner").absorbedByBottle, true);
+});
+
+test("Silver King's bottle damages every living enemy in a mixed encounter", () => {
+  const result = simulateBattle([
+    unit("hero", "ally", { hp: 2000, maxHp: 2000, currentHp: 2000, atk: 1, spd: 100 }),
+    unit("silver-king", "enemy", { hp: 10000, maxHp: 10000, currentHp: 10000, atk: 0, spd: 1 }),
+    unit("gold-king", "enemy", { hp: 10000, maxHp: 10000, currentHp: 10000, atk: 0, spd: 1 }),
+    unit("fourth-elite", "enemy", { hp: 10000, maxHp: 10000, currentHp: 10000, atk: 0, spd: 1 }),
+  ], () => .99, { playerId: "hero" });
+  const bottle = result.events.find((event) => event.type === "silver-bottle");
+  assert.ok(bottle);
+  assert.deepEqual(bottle.kingHits.map((hit) => hit.targetId), ["silver-king", "gold-king", "fourth-elite"]);
+  assert.ok(bottle.kingHits.every((hit) => hit.actualDamage > 0));
 });
 
 test("Silver King defeated before round four never uses his bottle", () => {

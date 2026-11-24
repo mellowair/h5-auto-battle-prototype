@@ -80,7 +80,7 @@ test("Prison Realm purchase with a full party requires a chosen outgoing partner
   assert.equal(campaign.essence, 200);
   assert.ok(buyShopItem(campaign, 0, campaign.playerId, outgoingId));
   assert.equal(campaign.partyIds.length, 3);
-  assert.equal(campaign.essence, 20);
+  assert.equal(campaign.essence, 70);
   assert.ok(campaign.partyStates[outgoingId]);
   assert.ok(campaign.partyIds.includes("gojo"));
 });
@@ -185,7 +185,7 @@ test("Hakari victory refunds a lost stake once and grants the extra 100 essence"
   }
 });
 
-test("Hakari rolls every three rounds, jackpot is 50 percent reduction and heals once per round", () => {
+test("Hakari rolls every three rounds, jackpot is 50 percent reduction and heals only on roll rounds", () => {
   const result = simulateBattle([
     { id: "hero", team: "ally", row: "front", hp: 100000, atk: 50, def: 0, spd: 10, critChance: 0 },
     { ...EVENT_ENEMY_DATA.hakari, hp: 100000, atk: 10, def: 0, spd: 5, critChance: 0 },
@@ -194,7 +194,7 @@ test("Hakari rolls every three rounds, jackpot is 50 percent reduction and heals
   assert.deepEqual(rolls.slice(0, 3).map((event) => [event.round, event.roll, event.damageReduction]),
     [[1, 6, .5], [4, 6, .5], [7, 6, .5]]);
   const heals = result.events.filter((event) => event.type === "hakari-heal");
-  assert.equal(new Set(heals.map((event) => event.round)).size, heals.length);
+  assert.deepEqual(heals.map((event) => event.round), rolls.map((event) => event.round));
   assert.ok(rolls.every((event) => event.atk === 40));
 });
 
@@ -252,7 +252,8 @@ test("Arima and Yoru failures each consume only their own hidden challenge", () 
   assert.equal(arima.currentBattle.hiddenArima, true);
   assert.ok(prepareBattle(arima));
   assert.equal(finishBattle(arima, "defeat", 0, [], arima.partyIds.map((id) =>
-    ({ id, team: "ally", originalTeam: "ally", currentHp: 0 }))).status, "route");
+    ({ id, team: "ally", originalTeam: "ally", currentHp: 0 }))).status, "event");
+  assert.equal(arima.activeNode.id, campfire.id);
   assert.equal(arima.runCharacterState.eventSeries.anteiku.chapter3Failed, true);
   assert.equal(arima.guyChallenge?.failed, undefined);
 

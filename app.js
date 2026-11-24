@@ -1280,9 +1280,16 @@ function renderAllyStatusIcons() {
         .reduce((bonuses, effect) => {
           for (const stat of ["atk", "def"])
             bonuses[stat] = Math.max(bonuses[stat] ?? 0, effect.modifiers?.[stat] ?? 0);
+          bonuses.allStatsMultiplier = Math.max(bonuses.allStatsMultiplier ?? 1, effect.modifiers?.allStatsMultiplier ?? 1);
           return bonuses;
         }, {});
       for (const [stat, amount] of Object.entries(medicineBonuses)) {
+        if (stat === "allStatsMultiplier") {
+          if (amount > 1) statuses.push({ id: `shop-medicine-${unit.id}-all`, name: `${unit.name} · 全属性 +5%`,
+            image: "assets/shop/potion.png", tone: "buff",
+            description: `${unit.name}本场战斗最大 HP、ATK、DEF、SPD 均增加 5%；战斗结束后失效。` });
+          continue;
+        }
         if (amount <= 0) continue;
         const label = stat === "atk" ? "攻击药剂" : "防御药剂";
         statuses.push({ id: `shop-medicine-${unit.id}-${stat}`, name: `${unit.name} · ${label} +${amount}`,
@@ -1349,9 +1356,9 @@ function renderAllyStatusIcons() {
         description: `领域持续至第 ${unit.gojoDomainUntilRound} 回合结束；每回合结束处决 HP 严格低于 10% 的敌人。` });
   }
   const makima = viewState?.characters?.find((unit) => unit.id === "makima" && unit.alive);
-  if (makima && (viewState.makima?.deadMinions?.length ?? 0) < 4)
+  if (makima && viewState.characters.some((unit) => unit.stageThreeMinion && unit.alive))
     enemyStatuses.push({ id: "makima-minion-guard", name: "恶魔眷属", image: makima.asset, tone: "buff",
-      description: "四名恶魔眷属全部阵亡前，玛奇玛免疫所有伤害。" });
+      description: "恶魔眷属存活期间，玛奇玛受到的伤害减少 40%。" });
   if (viewState?.characters?.some((unit) => unit.id === "aging-devil" && unit.alive)) {
     for (const unit of viewState.characters.filter((entry) => entry.team === "ally" && campaign?.partyIds?.includes(entry.id))) {
       allyStatuses.push({ id: `aging-skill-${unit.id}`,
@@ -3553,7 +3560,7 @@ function playEvent(event, finish) {
     }
     let transitionApplied = false;
     const applyBattleTransition = () => {
-      if (transitionApplied || !transition || !["settlement", "reward", "trial_next_battle", "trial_route", "trial_result", "defeat", "route"].includes(transition.status)) return;
+      if (transitionApplied || !transition || !["settlement", "reward", "trial_next_battle", "trial_route", "trial_result", "defeat", "route", "event"].includes(transition.status)) return;
       transitionApplied = true;
       playback = null;
       pendingResult = null;
@@ -3562,6 +3569,7 @@ function playEvent(event, finish) {
       const continueTransition = () => {
       if (transition.status === "defeat") renderEnding();
       else if (transition.status === "route") renderRoute();
+      else if (transition.status === "event") renderCampaignEvent();
       else if (transition.status === "trial_next_battle") beginBattle();
       else if (transition.status === "trial_route") renderTrialMap();
       else if (transition.status === "trial_result") renderTrialResult();
@@ -3573,6 +3581,7 @@ function playEvent(event, finish) {
         else if (campaign.status === "guy_intro") renderGuyIntro();
       else if (campaign.status === "hidden_boss_intro") renderHiddenBossIntro();
         else if (campaign.status === "route") renderRoute();
+        else if (campaign.status === "event") renderCampaignEvent();
         else renderEnding();
       }
       };
@@ -5295,6 +5304,7 @@ function renderHiddenBossIntro() {
 }
 
 function renderRoute() {
+  if (campaign?.status === "event") return renderCampaignEvent();
   if (!campaign || campaign.status !== "route") return;
   if (ownedTreasureCount(campaign) >= 8 && !campaign.arimaTreasureHintShown) {
     campaign.arimaTreasureHintShown = true;
@@ -6623,7 +6633,7 @@ function renderCampfire() {
       return options[0].blockedBy ? `${character.name}受石鬼面影响，无法通过篝火恢复` : `${character.name} +${options[0].healAmount} HP`;
     }).join("；");
     const canUpgrade = members.some(({ options }) => options[1].enabled);
-    const deferredBoss = campaign.hiddenBoss?.unlocked && !campaign.hiddenBoss.resolved && !campaign.hiddenBoss.attempted;
+    const deferredBoss = !campaign.activeNode?.hiddenChallengeUsed && campaign.hiddenBoss?.unlocked && !campaign.hiddenBoss.resolved && !campaign.hiddenBoss.attempted;
     const arimaChallenge = canChallengeArimaAtCampfire(campaign);
     const guyChallenge = canChallengeGuyAtCampfire(campaign);
     const apocalypseUpgrade = getApocalypseUpgradeOffer(campaign);
@@ -6709,7 +6719,7 @@ function renderCampfire() {
     ? "在此选择休息治疗，或凭「天天向上」训练两次主动技能。" : "在此选择休息治疗，或训练一项主动技能。", [
     decisionChoice("rest", "休息治疗", rest.blockedBy ? "石鬼面阻止篝火回血。" : `恢复 ${rest.healAmount} HP（当前 ${campaign.runCharacterState.currentHp}/${campaign.runCharacterState.maxHp}）。`),
     decisionChoice("skill_upgrade", "技能升级", upgrade.enabled ? upgrade.skills.map((entry) => entry.currentLevel ? `${entry.name} Lv.${entry.currentLevel} → Lv.${entry.nextLevel}` : `学习 ${entry.name} Lv.1`).join("、") : upgrade.reason, !upgrade.enabled),
-    ...(campaign.hiddenBoss?.unlocked && !campaign.hiddenBoss.resolved && !campaign.hiddenBoss.attempted
+    ...(!campaign.activeNode?.hiddenChallengeUsed && campaign.hiddenBoss?.unlocked && !campaign.hiddenBoss.resolved && !campaign.hiddenBoss.attempted
       ? [decisionChoice("hidden_boss", "挑战枪之恶魔与战争恶魔·夜", "若击败战争恶魔，你将获得她的眷属。")]
       : []),
   ], "确认选择", (id) => {
@@ -7235,6 +7245,7 @@ function initializeGame() {
           if (campaign.status === "stage_transition") renderStageTransition();
           else if (campaign.status === "party_replacement") renderPartyReplacement();
           else if (campaign.status === "route") renderRoute();
+          else if (campaign.status === "event") renderCampaignEvent();
           else if (campaign.status === "guy_intro") renderGuyIntro();
       else if (campaign.status === "hidden_boss_intro") renderHiddenBossIntro();
           else renderEnding();

@@ -31,7 +31,7 @@ test("dragon radar counts only essence earned after pickup and awards multiple r
 });
 
 test("dragon radar can draw all three rare drops with their stage-scaled settlement", () => {
-  const expected = [GIANT_SPINAL_FLUID.id, GUN_DEVIL_FRAGMENT.id, "sukuna_finger"];
+  const expected = [GIANT_SPINAL_FLUID.id, GUN_DEVIL_FRAGMENT.id, "piggy_bank"];
   for (const [index, roll] of [0, .4, .8].entries()) {
     const member = createRunCharacterState(STARTING_CHARACTERS.find((entry) => entry.id === "naruto"), "shadow-clone-rush");
     member.permanentEffects.push({ id: "dragon_radar", sourceId: `radar-${index}` });

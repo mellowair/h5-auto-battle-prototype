@@ -107,7 +107,8 @@ test("the story leads to a campfire challenge without repeating", () => {
   campaign.activeNode = { id: "future-campfire", type: "campfire", status: "in_progress" };
   assert.equal(resumeHiddenBossAtCampfire(campaign), true);
   assert.equal(campaign.status, "hidden_boss_intro");
-  assert.equal(campaign.history.at(-1).resolution, "hidden-boss");
+  assert.equal(campaign.activeNode.hiddenChallengeUsed, true);
+  assert.equal(campaign.activeNode.status, "in_progress");
   assert.equal(resumeHiddenBossAtCampfire(campaign), false);
 });
 
@@ -186,6 +187,6 @@ test("one continuous battle carries bullet holes into Yoru and absorbs partner s
   assert.equal(campaign.essenceHistory.filter((entry) => entry.reason === "hidden_boss").length, 1);
   assert.equal(campaign.pendingApocalypseReward, true);
   assert.equal(claimApocalypseReward(campaign, campaign.playerId).level, 1);
-  assert.equal(completeSettlement(campaign), "route");
+  assert.equal(completeSettlement(campaign), "event");
   assert.equal(completeSettlement(campaign), null);
 });

@@ -44,10 +44,8 @@ export function initializeBattle(config = CHARACTER_DATA, options = {}) {
     const maxHp = (character.maxHp ?? character.hp) + (normalBonus.hp ?? 0) + coordinateHp;
     const currentHp = Math.max(0, Math.min(maxHp, (character.currentHp ?? character.hp) + (normalBonus.hp ?? 0)));
     const heavenly = character.extraPassiveSkillIds?.includes("heavenly-restriction-book");
-    const retainedKanekiSkill = (skill) => character.id === "kaneki" &&
-      ["kaneki-1000-7", "kaneki-2000-14"].includes(skill.id);
     const disabledSkills = heavenly ? (character.skills ?? (character.skill ? [character.skill] : []))
-      .filter((skill) => skill.type !== "passive" && !retainedKanekiSkill(skill)) : [];
+      .filter((skill) => skill.type !== "passive") : [];
     const heavenlyAttackBonus = disabledSkills.reduce((sum, skill) => sum + 10 * (agingSkillSuppression ? 1 : skill.level ?? 1), 0);
     const bookDefense = character.extraPassiveSkillIds?.includes("iron-bell") &&
       !character.bookStatAppliedIds?.includes("iron-bell") ? 30 : 0;
@@ -262,8 +260,9 @@ function applyTrialDamage(state, target, requested, kind = "attack", quinqueChec
   let amount = Math.max(0, Math.floor(requested));
   if (!amount || !target.alive) return { dealt: 0 };
   if ((target.chakraClones ?? 0) > 10) amount = Math.floor(amount * .85);
-  // A living weapon devil protects Makima even when it was summoned mid-battle.
-  if (target.id === "makima" && (state.makima?.deadMinions.length ?? 0) < 4) return { dealt: 0, makimaImmune: true };
+  const makimaGuarded = target.id === "makima" && state.characters.some((unit) => unit.stageThreeMinion && unit.alive);
+  if (makimaGuarded)
+    amount = Math.floor(amount * .6);
   let odinReduction = null;
   let odinReductionVisual = false;
   if (target.trialPassive === "odin") {
@@ -564,7 +563,7 @@ function resolveSilverBottle(state, events) {
     dismissedIds.push(summon.id);
   }
   const kingHits = [];
-  for (const king of state.characters.filter((unit) => ["gold-king", "silver-king"].includes(unit.id) &&
+  for (const king of state.characters.filter((unit) => unit.team === silver.team &&
       unit.alive && unit.currentHp > 0)) {
     const before = king.currentHp;
     const requested = Math.floor(targetHpBefore * .6);
@@ -1109,7 +1108,7 @@ export function executeAttack(state, attacker, target, random = Math.random, att
       : targetEffectiveDef * (1 - (attacker.stageThreeKind === "arima" && (attacker.arimaHits?.[target.id] ?? 0) >= 3 ? .8
         : Math.max(guyDefenseIgnore, skill?.ignoreDefenseFraction ?? 0))) },
     skillMultiplier * (critical ? critMultiplier : 1));
-  if (attackOptions.borosSecondary) damage = Math.floor(damage * .7);
+  if (attackOptions.borosSecondary) damage = Math.floor(damage * .4);
   if (target.passiveSkillId === "gojo-infinity" && isNormalAttack) damage = Math.floor(damage * .1);
   if (damage > 0 && (target.gojoVulnerableUntilRound ?? 0) > 0 &&
       target.gojoVulnerableUntilRound >= state.round)
@@ -1148,7 +1147,6 @@ export function executeAttack(state, attacker, target, random = Math.random, att
   if (attackGuard) damage = Math.max(1, Math.floor(damage * .5));
   const quinqueGuardTriggered = (target.pathsImmuneRemaining ?? 0) <= 0 && consumeQuinqueGuard(target, damage, random);
   if (quinqueGuardTriggered) damage = Math.floor(damage * (target.quinqueCrit ? .1 : .3));
-  if (target.id === "makima" && (state.makima?.deadMinions.length ?? 0) < 4) damage = 0;
   const yoruCounterTriggered = target.id === YORU.id && attacker.team !== target.team &&
     !dodged && damage > 0 && random() < .6;
   const yoruCounterPreventedDamage = yoruCounterTriggered ? damage - Math.floor(damage * .4) : 0;
@@ -1408,10 +1406,9 @@ function resolveTrueDamageSkill(state, attacker, target, skill, amount) {
   const reduced = target.tangSummonKind === "wukong" && target.wukongReductionRound === state.round
     ? Math.floor(amount * (1 - SKILL_DATA["wukong-fate"].levels[1].damageResistance)) : amount;
   const amplified = applyTojiExhaustion(target, reduced);
-  const immune = target.id === "makima" && (state.makima?.deadMinions.length ?? 0) < 4;
-  const shieldAbsorbed = immune ? 0 : Math.min(amplified, target.shieldHp ?? 0);
+  const shieldAbsorbed = Math.min(amplified, target.shieldHp ?? 0);
   target.shieldHp = Math.max(0, (target.shieldHp ?? 0) - shieldAbsorbed);
-  let damage = immune ? 0 : amplified - shieldAbsorbed;
+  let damage = amplified - shieldAbsorbed;
   const trialDamage = applyTrialDamage(state, target, damage);
   if (trialDamage.makimaImmune || trialDamage.odinImmune || trialDamage.delayedDamage || trialDamage.heraclesHitsRemaining != null ||
       trialDamage.pathsImmune || trialDamage.cloneSpent || trialDamage.damageAdjusted) damage = trialDamage.dealt;
@@ -2027,7 +2024,7 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
           atk: hakari.atk, attackBonus: hakari.hakariDiceAttackBonus,
           damageReduction: hakari.hakariDiceReduction, jackpot: roll === 6 });
       }
-      if (hakari.hakariLastHealRound !== state.round) {
+      if (hakari.hakariLastRollRound === state.round && hakari.hakariLastHealRound !== state.round) {
         hakari.hakariLastHealRound = state.round;
         const before = hakari.currentHp;
         const healRatio = hakari.hakariDiceRoll === 6 ? .3 : hakari.hakariDiceRoll === 5 ? .2 : hakari.hakariDiceRoll >= 3 ? .1 : .05;

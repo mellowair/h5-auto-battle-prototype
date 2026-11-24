@@ -434,7 +434,8 @@ export function prepareBattle(campaign) {
   const agingBattle = battle.enemies.includes("aging-devil");
   const battleStartEffects = [];
   const routeStep = campaign.stageId >= 2 ? campaign.stageStep ?? battle.stageStep : battle.step;
-  const routeGrowth = getRouteEnemyGrowth(battle.type, routeStep, campaign.stageId);
+  const routeGrowth = battle.hiddenGuy || battle.hiddenBoss || battle.hiddenArima
+    ? { hp: 1, atk: 1, def: 1 } : getRouteEnemyGrowth(battle.type, routeStep, campaign.stageId);
   const moneyBuff = battle.enemies?.includes("gilgamesh") &&
     campaign.runCharacterState.eventResults?.[campaign.eventBattleSourceId]?.data?.moneyBuff;
   const battleId = campaign.currentBattle?.hiddenBoss ? campaign.currentBattle.id : campaign.trialBattle?.id ?? (campaign.eventBattleSourceId
@@ -459,7 +460,9 @@ export function prepareBattle(campaign) {
     }
     const temporaryModifiers = getTemporaryCombatModifiers(state);
     const shopModifiers = (campaign.shopMedicines ?? []).filter((item) => item.recipientId === id && item.battlesLeft > 0)
-      .reduce((sum, item) => ({ atk: Math.max(sum.atk, item.modifiers.atk ?? 0), def: Math.max(sum.def, item.modifiers.def ?? 0) }), { atk: 0, def: 0 });
+      .reduce((sum, item) => ({ atk: Math.max(sum.atk, item.modifiers.atk ?? 0), def: Math.max(sum.def, item.modifiers.def ?? 0),
+        allStatsMultiplier: Math.max(sum.allStatsMultiplier, item.modifiers.allStatsMultiplier ?? 1) }),
+        { atk: 0, def: 0, allStatsMultiplier: 1 });
     const treasureModifiers = getTreasureCombatModifiers(state);
     const roundLimitedSpdEffects = getTemporaryEffects(state)
       .filter((effect) => effect.stat === "spd" && effect.roundsRemaining > 0)
@@ -467,6 +470,7 @@ export function prepareBattle(campaign) {
     const roundLimitedSpdTotal = roundLimitedSpdEffects.reduce((sum, effect) => sum + effect.amount, 0);
     const suppressedMaxHp = agingBattle && (state.passiveLevel ?? 1) > 1
       ? Math.max(1, state.maxHp - (SKILL_DATA[state.passiveSkillId]?.levels?.[2]?.maxHpBonus ?? 0)) : state.maxHp;
+    const medicineHpBonus = Math.floor(suppressedMaxHp * (shopModifiers.allStatsMultiplier - 1));
     const suppressedActiveAttackBonus = agingBattle && id === "tang" && state.evolution?.phase === 2
       ? SKILL_DATA["journey-west"].levels[state.skillLevels["journey-west"] ?? 1]?.attackBonus ?? 0 : 0;
     const battlePanelAtk = Math.max(0, state.atk - suppressedActiveAttackBonus);
@@ -474,13 +478,14 @@ export function prepareBattle(campaign) {
       ...template, name: evolutionDisplayName(id, state.evolution) ?? template.name,
       ...(state.evolution?.phase === 2 ? evolvedBattlePresentation(id) : {}),
       rosterOrder: index,
-      hp: suppressedMaxHp, maxHp: suppressedMaxHp, currentHp: battle.hiddenGuy || battle.hiddenBoss || battle.hiddenArima
-        ? suppressedMaxHp : Math.min(state.currentHp, suppressedMaxHp),
+      hp: suppressedMaxHp + medicineHpBonus, maxHp: suppressedMaxHp + medicineHpBonus, currentHp: battle.hiddenGuy || battle.hiddenBoss || battle.hiddenArima
+        ? suppressedMaxHp + medicineHpBonus : Math.min(state.currentHp, suppressedMaxHp) + medicineHpBonus,
       ...(id === "tang" ? { tangGrowth: Object.fromEntries(["maxHp", "atk", "def", "spd"].map((stat) =>
         [stat, Math.max(0, (stat === "atk" ? battlePanelAtk : state[stat]) - template.baseStats[stat])])) } : {}),
-      atk: Math.floor(battlePanelAtk * (id === campaign.playerId ? campaign.nextAttackMultiplier : 1) * temporaryModifiers.atkMultiplier) + shopModifiers.atk,
-      def: Math.max(0, state.def + temporaryModifiers.def + shopModifiers.def), spd: Math.max(0, state.spd + temporaryModifiers.spd),
-      roundLimitedSpdEffects, spdWithoutRoundEffects: Math.max(0, state.spd + temporaryModifiers.spd - roundLimitedSpdTotal),
+      atk: Math.floor(battlePanelAtk * (id === campaign.playerId ? campaign.nextAttackMultiplier : 1) * temporaryModifiers.atkMultiplier * shopModifiers.allStatsMultiplier) + shopModifiers.atk,
+      def: Math.max(0, Math.floor((state.def + temporaryModifiers.def) * shopModifiers.allStatsMultiplier) + shopModifiers.def), spd: Math.max(0, Math.floor((state.spd + temporaryModifiers.spd) * shopModifiers.allStatsMultiplier)),
+      roundLimitedSpdEffects, spdWithoutRoundEffects: Math.max(0,
+        Math.floor((state.spd + temporaryModifiers.spd - roundLimitedSpdTotal) * shopModifiers.allStatsMultiplier)),
       damageTakenMultiplier: temporaryModifiers.damageTakenMultiplier * (moneyBuff ? .8 : 1),
       damageDealtMultiplier: temporaryModifiers.damageDealtMultiplier * (moneyBuff ? 1.2 : 1),
       damageReductionBonus: treasureModifiers.damageReduction, dodgeRateBonus: treasureModifiers.dodgeRateBonus,
@@ -1010,7 +1015,9 @@ export function finishBattle(campaign, outcome, playerHp, battleEvents = [], fin
     if (campaign.currentBattle.hiddenArima && campaign.eventBattleSourceId) {
       completeAdventureBattle(campaign.runCharacterState, campaign.eventBattleSourceId, "defeat", campaign.random);
       campaign.runCharacterState.eventSeries.anteiku.chapter3Failed = true;
-      completeActiveNode(campaign);
+      campaign.activeEventType = "campfire";
+      campaign.pendingEvent = null;
+      campaign.eventResolved = false;
     }
     for (const id of campaign.partyIds) {
       const member = campaign.partyStates[id];
@@ -1023,9 +1030,9 @@ export function finishBattle(campaign, outcome, playerHp, battleEvents = [], fin
     campaign.lastChallengeFailure = challenge;
     campaign.currentBattle = null;
     campaign.eventBattleSourceId = null;
-    campaign.status = "route";
-    if (!campaign.routeOptions?.length) generateRouteOptions(campaign);
-    return { status: "route", next: "challenge_failed", challenge };
+    campaign.status = campaign.activeNode?.type === "campfire" ? "event" : "route";
+    if (campaign.status === "route" && !campaign.routeOptions?.length) generateRouteOptions(campaign);
+    return { status: campaign.status, next: "challenge_failed", challenge };
   }
   if (outcome !== "victory" || !campaign.partyIds.some((id) => (campaign.partyStates?.[id]?.currentHp ?? 0) > 0)) {
     applyAngelBreathBattleRecovery(campaign);
@@ -1038,6 +1045,7 @@ export function finishBattle(campaign, outcome, playerHp, battleEvents = [], fin
     applyVictoryTreasureGrowth(campaign); applyAngelBreathBattleRecovery(campaign);
     restoreChallengeHpSnapshot(campaign);
     campaign.completedBattles += 1; campaign.playerHp = campaign.runCharacterState.currentHp;
+    awardPiggyBankInterest(campaign, campaign.currentBattle);
     if (!campaign.guyChallenge.rewarded) campaign.pendingEightGatesReward = true;
     campaign.settlementNext = "guy_win"; campaign.status = "settlement";
     return { status: "settlement", next: "guy_win" };
@@ -1061,6 +1069,7 @@ export function finishBattle(campaign, outcome, playerHp, battleEvents = [], fin
       campaign.essenceHistory.push({ battleId: campaign.currentBattle.id, stageId: campaign.stageId,
         amount, reason: blocked ? "death_note" : "hidden_boss" });
       campaign.hiddenBoss.rewarded = true;
+      awardPiggyBankInterest(campaign, campaign.currentBattle);
     }
     if (!campaign.hiddenBoss.apocalypseRewarded) campaign.pendingApocalypseReward = true;
     campaign.settlementNext = "hidden_boss_win";
@@ -1140,7 +1149,23 @@ function awardBattleEssence(campaign, battle = campaign.currentBattle) {
   campaign.lastEssenceReward = reward;
   campaign.essenceHistory ??= [];
   campaign.essenceHistory.push({ battleId: battle?.id, stageId: campaign.stageId, ...reward });
+  awardPiggyBankInterest(campaign, battle);
   return reward;
+}
+
+export function awardPiggyBankInterest(campaign, battle) {
+  if (!campaign || !battle?.id || !(["elite", "boss", "demon"].includes(battle.type) || battle.hiddenGuy || battle.hiddenArima) ||
+      !(campaign.partyIds ?? []).some((id) => campaign.partyStates?.[id]?.permanentEffects?.some((effect) => effect.id === "piggy_bank")) ||
+      campaign.piggyBankInterestBattleIds?.includes(battle.id)) return 0;
+  (campaign.piggyBankInterestBattleIds ??= []).push(battle.id);
+  const amount = Math.min(10, Math.floor(Math.max(0, campaign.essence ?? 0) / 10));
+  if (amount) {
+    campaign.essence += amount;
+    campaign.essenceHistory ??= [];
+    campaign.essenceHistory.push({ battleId: battle.id, stageId: campaign.stageId, amount, reason: "piggy_bank" });
+    applyRadarEssenceGrowth(campaign, amount);
+  }
+  return amount;
 }
 
 export function completeSettlement(campaign) {
@@ -1155,26 +1180,29 @@ export function completeSettlement(campaign) {
   }
   if (next === "guy_win") {
     campaign.guyChallenge.resolved = true; campaign.currentBattle = null;
-    campaign.status = "route"; generateRouteOptions(campaign); return campaign.status;
+    campaign.status = campaign.activeNode?.type === "campfire" ? "event" : "route";
+    if (campaign.status === "route") generateRouteOptions(campaign);
+    return campaign.status;
   }
   if (next === "hidden_boss_win") {
     campaign.hiddenBoss.resolved = true;
     const sourceId = campaign.currentBattle?.id ?? "hidden-boss";
     if (campaign.partyIds.includes("gun-devil-ally")) {
       campaign.currentBattle = null;
-      campaign.status = campaign.devBattleOnly ? "victory" : "route";
+      campaign.status = campaign.devBattleOnly ? "victory" : campaign.activeNode?.type === "campfire" ? "event" : "route";
       if (campaign.status === "route") generateRouteOptions(campaign);
       return campaign.status;
     }
     if (campaign.partyIds.length >= MAX_PARTY_MEMBERS) {
-      campaign.pendingRecruitment = { characterId: "gun-devil-ally", sourceId };
+      campaign.pendingRecruitment = { characterId: "gun-devil-ally", sourceId,
+        resumeStatus: campaign.devBattleOnly ? "victory" : campaign.activeNode?.type === "campfire" ? "event" : "route" };
       campaign.currentBattle = null;
       campaign.status = "party_replacement";
       return campaign.status;
     }
     recruitPartyMember(campaign, "gun-devil-ally", sourceId);
     campaign.currentBattle = null;
-    campaign.status = campaign.devBattleOnly ? "victory" : "route";
+    campaign.status = campaign.devBattleOnly ? "victory" : campaign.activeNode?.type === "campfire" ? "event" : "route";
     if (campaign.status === "route") generateRouteOptions(campaign);
     return campaign.status;
   }
@@ -1204,7 +1232,7 @@ export function finishPartyReplacement(campaign, replaceId) {
   const { characterId, sourceId, resumeStatus } = campaign.pendingRecruitment;
   if (!recruitPartyMember(campaign, characterId, sourceId, replaceId)) return false;
   campaign.pendingRecruitment = null;
-  campaign.status = resumeStatus ?? (campaign.devBattleOnly ? "victory" : "route");
+  campaign.status = resumeStatus ?? (campaign.devBattleOnly ? "victory" : campaign.activeNode?.type === "campfire" ? "event" : "route");
   if (campaign.status === "route") generateRouteOptions(campaign);
   return campaign.status;
 }
@@ -1234,10 +1262,9 @@ export function deferHiddenBossChallenge(campaign) {
 export function resumeHiddenBossAtCampfire(campaign) {
   if (campaign?.status !== "event" ||
       campaign.activeEventType !== "campfire" || !campaign.hiddenBoss?.unlocked ||
-      campaign.hiddenBoss.resolved || campaign.eventResolved) return false;
+      campaign.hiddenBoss.resolved || campaign.eventResolved || campaign.activeNode?.hiddenChallengeUsed) return false;
   if (!campaign.activeNode) return false;
-  campaign.activeNode.resolution = "hidden-boss";
-  if (!completeActiveNode(campaign)) return false;
+  campaign.activeNode.hiddenChallengeUsed = true;
   campaign.hiddenBoss.deferred = false;
   campaign.hiddenBoss.introPending = false;
   campaign.status = "hidden_boss_intro";
@@ -1253,7 +1280,6 @@ export function beginHiddenBossChallenge(campaign) {
   campaign.currentBattle = { id: `hidden-boss:${campaign.routeMap.seed}`, type: "boss", hiddenBoss: true,
     number: ++campaign.battleNumber, step: campaign.step, stageStep: campaign.stageStep,
     title: "枪之恶魔 → 战争恶魔·夜", location: "枪魔领域", enemies: [GUN_DEVIL.id] };
-  campaign.activeNode = null;
   campaign.combatLaunched = false;
   campaign.status = "combat";
   return true;
@@ -1274,6 +1300,18 @@ function finishRewardAndAdvance(campaign) {
     campaign.eventResolved = true;
   }
   if (campaign.activeNode) campaign.activeNode.rewardStatus = "claimed";
+  if (campaign.currentBattle?.hiddenArima && campaign.activeNode?.type === "campfire") {
+    campaign.currentBattle = null;
+    campaign.rewardBattleId = null;
+    campaign.rewardPhase = null;
+    campaign.rewardBattleType = null;
+    campaign.eventBattleSourceId = null;
+    campaign.pendingEvent = null;
+    campaign.activeEventType = "campfire";
+    campaign.eventResolved = false;
+    campaign.status = "event";
+    return campaign.status;
+  }
   const completed = completeActiveNode(campaign);
   if (!completed) return false;
   campaign.currentBattle = null;
@@ -1618,7 +1656,9 @@ export function chooseRoute(campaign, nodeId) {
       node.resolution = "shop";
       campaign.activeShop = { nodeId: node.id, stageId: campaign.stageId,
         slots: generateShopInventory(`${campaign.routeMap.seed}:${node.id}`, campaign.stageId,
-          { hakariBookUnlocked: Boolean(campaign.hakariBookUnlocked) }), purchases: [] };
+          { hakariBookUnlocked: Boolean(campaign.hakariBookUnlocked),
+            prisonRealmGuaranteed: campaign.essence >= 130 && !campaign.partyIds.includes("gojo"),
+            prisonRealmUnavailable: campaign.partyIds.includes("gojo") }), purchases: [] };
       campaign.status = "shop";
       registerShopEntry(campaign, node.id);
       return { type: "shop", shop: campaign.activeShop };
@@ -1799,19 +1839,21 @@ export function finishGuyIntro(campaign) {
 
 export function canChallengeGuyAtCampfire(campaign) {
   return Boolean(campaign?.status === "event" && campaign.activeEventType === "campfire" &&
-    campaign.activeNode?.type === "campfire" && !campaign.eventResolved &&
+    campaign.activeNode?.type === "campfire" && !campaign.activeNode.hiddenChallengeUsed && !campaign.eventResolved &&
     campaign.guyChallenge?.unlocked && !campaign.guyChallenge.attempted);
 }
 
 export function beginGuyCampfireChallenge(campaign) {
-  if (!canChallengeGuyAtCampfire(campaign) || !completeActiveNode(campaign)) return false;
+  if (!canChallengeGuyAtCampfire(campaign)) return false;
+  campaign.activeNode.hiddenChallengeUsed = true;
   campaign.guyChallenge.attempted = true;
   campaign.challengeHpSnapshot = Object.fromEntries(campaign.partyIds.map((id) => [id, campaign.partyStates[id].currentHp]));
   campaign.currentBattle = { id: `guy-challenge:${campaign.routeMap.seed}`, type: "event", hiddenGuy: true,
     number: ++campaign.battleNumber, step: campaign.step, stageStep: campaign.stageStep,
     title: "凯的约定", location: "青春之舞", enemies: ["might-guy"],
-    enemyNames: { "might-guy": "迈特凯" }, enemyGrowthExemptIds: ["might-guy"] };
-  campaign.activeNode = null;
+    enemyNames: { "might-guy": "迈特凯" },
+    enemyBaseStats: { "might-guy": { hp: 3000, atk: 320, def: 140, spd: 300 } },
+    enemyGrowthExemptIds: ["might-guy"] };
   campaign.combatLaunched = false;
   campaign.status = "combat";
   return true;
@@ -1929,7 +1971,7 @@ export function claimMakimaPassiveReward(campaign) {
 export function canChallengeArimaAtCampfire(campaign) {
   const anteiku = campaign?.runCharacterState?.eventSeries?.anteiku;
   return Boolean(campaign?.status === "event" && campaign.activeEventType === "campfire" &&
-    campaign.activeNode?.type === "campfire" && !campaign.eventResolved &&
+    campaign.activeNode?.type === "campfire" && !campaign.activeNode.hiddenChallengeUsed && !campaign.eventResolved &&
     (anteiku?.chapter2Triggered || anteiku?.chapter2Completed || ownedTreasureCount(campaign) >= 8) &&
     !anteiku?.chapter3Completed && !anteiku?.chapter3Attempted);
 }
@@ -1955,6 +1997,7 @@ export function beginArimaCampfireChallenge(campaign) {
     const battle = startCampaignEventBattle(campaign);
     if (battle) {
       anteiku.chapter3Attempted = true;
+      node.hiddenChallengeUsed = true;
       campaign.currentBattle.hiddenArima = true;
       campaign.challengeHpSnapshot = Object.fromEntries(campaign.partyIds.map((id) => [id, campaign.partyStates[id].currentHp]));
       return battle;

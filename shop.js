@@ -77,7 +77,7 @@ export function refreshShopPrices(campaign) {
     if (category) {
       slot.basePrice = category.id === "medicine"
         ? SHOP_RULES.medicinePriceByStage[campaign.stageId] : shopPrice(item, category);
-      slot.price = slot.itemId === "prison_realm" ? 180 : Math.ceil(slot.basePrice * activeDiscount(campaign).multiplier);
+      slot.price = slot.itemId === "prison_realm" ? 130 : Math.ceil(slot.basePrice * activeDiscount(campaign).multiplier);
     }
     if (item?.image) slot.image = item.image;
     if (item) slot.placeholderArt = false;
@@ -88,13 +88,14 @@ export function generateShopInventory(seed, stageId, options = {}) {
   const random = createSeededRandom(`shop:${seed}`);
   const categories = SHOP_RULES.categories;
   const selectedIds = new Set();
-  return Array.from({ length: SHOP_RULES.slots }, (_, index) => {
+  const slots = Array.from({ length: SHOP_RULES.slots }, (_, index) => {
     const available = categories.map((category) => ({ category,
-      pool: (category.id === "book" ? SHOP_RULES.books.filter((item) => item.id !== "hakari_book" || options.hakariBookUnlocked) : category.id === "medicine" ? SHOP_RULES.medicines.filter((item) => item.stageId === stageId)
+      pool: (category.id === "book" ? SHOP_RULES.books.filter((item) => item.id !== "hakari_book" || options.hakariBookUnlocked) : category.id === "medicine" ? SHOP_RULES.medicines.filter((item) => item.id === "medicine_all_stats")
         : category.ids.map((id) => SHOP_TREASURES[id]).filter((item) => item &&
           (!["common", "rare", "legendary"].includes(category.id) || item.grade === category.id ||
             category.id === "legendary" && item.grade === "superlegendary")))
-        .filter((item) => !selectedIds.has(item.id) && (category.id === "medicine" || Number.isFinite(shopPrice(item, category))))
+        .filter((item) => !selectedIds.has(item.id) && !(item.id === "prison_realm" && options.prisonRealmUnavailable) &&
+          (category.id === "medicine" || Number.isFinite(shopPrice(item, category))))
     })).filter((entry) => entry.pool.length > 0);
     if (!available.length) throw new Error(`商店可用商品不足 ${SHOP_RULES.slots} 件`);
     const totalWeight = available.reduce((sum, entry) => sum + entry.category.weight, 0);
@@ -111,6 +112,13 @@ export function generateShopInventory(seed, stageId, options = {}) {
       price: category.id === "medicine" ? SHOP_RULES.medicinePriceByStage[stageId] : shopPrice(item, category),
       available: true, placeholderArt: ["book", "medicine"].includes(category.id), purchased: false };
   });
+  if (options.prisonRealmGuaranteed && !selectedIds.has("prison_realm")) {
+    const item = SHOP_TREASURES.prison_realm;
+    const slot = slots.at(-1);
+    Object.assign(slot, { categoryId: "legendary", itemId: item.id, name: item.name,
+      image: item.image, description: item.description, price: item.price, placeholderArt: false });
+  }
+  return slots;
 }
 
 export function previewShopItem(campaign, slot, recipientId = campaign?.playerId) {

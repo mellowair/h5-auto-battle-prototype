@@ -79,7 +79,7 @@ test("every fourth-stage normal and elite fighter receives the same panel increa
     "colossal-titan": [3000, 30, 150, 40], toji: [4300, 480, 190, 380],
     "falling-devil": [6500, 530, 260, 180], "aging-devil": [6500, 530, 260, 180],
     "gold-king": [4200, 280, 240, 130], "silver-king": [3800, 310, 210, 130],
-    "might-guy": [4000, 350, 170, 330], shin: [3000, 730, 190, 150],
+    "might-guy": [3300, 350, 170, 330], shin: [3000, 730, 190, 150],
     noi: [3500, 390, 190, 130],
   };
   assert.deepEqual(Object.keys(STAGE_FOUR_ENEMY_STATS).sort(), Object.keys(expected).sort());
@@ -153,7 +153,7 @@ test("fourth-stage fighters retain their original combat row and attack type", (
   }
 });
 
-test("Prison Realm stays at 180 essence under VIP and recruits Gojo", () => {
+test("Prison Realm stays at 130 essence under VIP and recruits Gojo", () => {
   const campaign = fixture();
   campaign.status = "shop";
   campaign.activeNode = { id: "stage4-shop" };
@@ -161,9 +161,9 @@ test("Prison Realm stays at 180 essence under VIP and recruits Gojo", () => {
   campaign.essence = 200;
   campaign.shopDiscount = { type: "premium_vip_card", multiplier: .6, usedPurchases: 0, enteredShops: 0, countedShopIds: [], expired: false };
   refreshShopPrices(campaign);
-  assert.equal(campaign.activeShop.slots[0].price, 180);
+  assert.equal(campaign.activeShop.slots[0].price, 130);
   assert.ok(buyShopItem(campaign, 0, campaign.playerId));
-  assert.equal(campaign.essence, 20);
+  assert.equal(campaign.essence, 70);
   assert.ok(campaign.partyIds.includes("gojo"));
   assert.equal(campaign.partyStates.gojo.maxHp, 3500);
   assert.equal(TREASURE_DATA.prison_realm.grade, "superlegendary");

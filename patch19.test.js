@@ -37,17 +37,17 @@ test("passive skill books have battle artwork, battle-start presentation, and th
   assert.ok(openings.every((event) => event.asset && existsSync(event.asset)));
 });
 
-test("heavenly restriction disables active skills once and retains Kaneki's second skill", () => {
+test("heavenly restriction disables both Kaneki active skills", () => {
   const first = { ...SKILL_DATA["kaneki-glutton"], ...SKILL_DATA["kaneki-glutton"].levels[4], level: 4 };
   const second = { ...SKILL_DATA["kaneki-2000-14"], ...SKILL_DATA["kaneki-2000-14"].levels[2], level: 2 };
   const state = initializeBattle([unit("kaneki", "ally", { extraPassiveSkillIds: ["heavenly-restriction-book"],
     skills: [first, second] }), unit("foe", "enemy")]);
   const kaneki = state.characters[0];
-  assert.deepEqual(kaneki.heavenlyDisabledSkillIds, ["kaneki-glutton"]);
-  assert.equal(kaneki.atk, 140);
-  assert.equal(kaneki.def, 40);
-  assert.equal(kaneki.spd, 140);
-  assert.deepEqual(kaneki.skills.map((skill) => skill.id), ["kaneki-2000-14"]);
+  assert.deepEqual(kaneki.heavenlyDisabledSkillIds, ["kaneki-glutton", "kaneki-2000-14"]);
+  assert.equal(kaneki.atk, 160);
+  assert.equal(kaneki.def, 60);
+  assert.equal(kaneki.spd, 160);
+  assert.deepEqual(kaneki.skills, []);
 });
 
 test("heavenly restriction reaches four hits then alternates one action and one rest", () => {

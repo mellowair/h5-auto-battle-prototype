@@ -204,6 +204,23 @@ test("shop medicine affects only the next battle and blocks a duplicate purchase
   assert.equal(prepareBattle(campaign).roster.find((unit) => unit.id === campaign.playerId).atk, permanentAtk);
 });
 
+test("the new all-stat medicine applies five percent only to the next battle", () => {
+  const campaign = shopFixture(2);
+  campaign.essence = 10;
+  replaceSlot(campaign, "medicine", "medicine_all_stats", 2);
+  const member = campaign.runCharacterState;
+  const before = { maxHp: member.maxHp, atk: member.atk, def: member.def, spd: member.spd };
+  assert.ok(buyShopItem(campaign, 0));
+  campaign.currentBattle = { id: "medicine-test-1", type: "normal", step: 1, enemies: ["guard"], enemyNames: { guard: "守卫" } };
+  campaign.status = "combat";
+  const actor = prepareBattle(campaign).roster.find((unit) => unit.id === campaign.playerId);
+  for (const stat of ["maxHp", "atk", "def", "spd"])
+    assert.equal(actor[stat], before[stat] + Math.floor(before[stat] * .05), stat);
+  assert.equal(finishBattle(campaign, "victory", actor.currentHp).status, "reward");
+  assert.equal(campaign.shopMedicines.length, 0);
+  assert.deepEqual([member.atk, member.def, member.spd], [before.atk, before.def, before.spd]);
+});
+
 test("the same medicine may be bought for a different party member", () => {
   const campaign = shopFixture(2);
   campaign.essence = 10;

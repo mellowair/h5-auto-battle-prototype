@@ -47,7 +47,11 @@ export function chooseTangSummon(level, summonedKinds = [], random = Math.random
   let boundary = 0;
   for (let index = 0; index < weights.length; index += 1) {
     boundary += weights[index];
-    if (roll < boundary) return seen.has(TANG_SUMMON_IDS[index]) ? null : TANG_SUMMON_IDS[index];
+    if (roll < boundary) {
+      const kind = TANG_SUMMON_IDS[index];
+      if (level >= 6 && kind === "white-horse") return null;
+      return seen.has(kind) ? null : kind;
+    }
   }
   return null;
 }

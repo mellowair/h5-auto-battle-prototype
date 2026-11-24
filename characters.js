@@ -477,7 +477,7 @@ export const ELITE_ENEMY_DATA = [
     },
   },
   { id: "might-guy", name: "迈特凯", type: "elite", stageId: 2, role: "苍蓝野兽", row: "front", position: "front",
-    hp: 3500, atk: 320, def: 140, spd: 300, attackType: "melee", elitePassiveId: "might-guy-speed",
+    hp: 2800, atk: 320, def: 140, spd: 300, attackType: "melee", elitePassiveId: "might-guy-speed",
     asset: "assets/stage2-enemies/might-guy/idle.png",
     animations: { idle: { type: "frames", frames: { idle: "assets/stage2-enemies/might-guy/idle.png" } },
       meleeAttack: { type: "frames", frames: { attack: "assets/stage2-enemies/might-guy/attack.png" }, impactFrames: ["attack"] },

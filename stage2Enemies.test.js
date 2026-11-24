@@ -5,7 +5,7 @@ import { ELITE_ENEMY_DATA, STAGE_TWO_BOSS_DATA, STARTING_CHARACTERS } from "./ch
 import { SKILL_DATA } from "./skills.js";
 import { advanceBorosRound, changeBorosPhase, detonateDueBombs, executeAttack, initializeBattle, resolveBitesDust, simulateBattle } from "./battle.js";
 
-test("Boros third-form secondary target takes 70 percent of separately calculated damage", () => {
+test("Boros third-form secondary target takes 40 percent of separately calculated damage", () => {
   const skill = { ...SKILL_DATA["boros-collapsing-star"], ...SKILL_DATA["boros-collapsing-star"].levels[1] };
   const state = initializeBattle([
     { ...STAGE_TWO_BOSS_DATA, hp: 5000, currentHp: 5000, atk: 500 },
@@ -16,7 +16,7 @@ test("Boros third-form secondary target takes 70 percent of separately calculate
   state.round = 1;
   const first = executeAttack(state, boss, primary, () => .99, { skill });
   const second = executeAttack(state, boss, secondary, () => .99, { skill, borosSecondary: true });
-  assert.equal(second.damage, Math.floor(first.damage * .7));
+  assert.equal(second.damage, Math.floor(first.damage * .4));
 });
 import { createCampaign, prepareBattle, getRouteEnemyGrowth } from "./campaign.js";
 import { createRunCharacterState } from "./progression.js";

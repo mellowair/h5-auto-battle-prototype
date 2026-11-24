@@ -202,7 +202,7 @@ export const SKILL_DATA = {
     levels: { 1: { chance: 1, multiplier: 1.3, alternatingMultiplier: 0.7, effectType: "damage", attackType: "ranged" } },
   },
   "boros-collapsing-star": {
-    id: "boros-collapsing-star", name: "崩星咆哮炮", type: "active", description: "阶段三每次行动攻击所有存活敌人：主要目标承受完整伤害，其余目标承受 70% 伤害。",
+    id: "boros-collapsing-star", name: "崩星咆哮炮", type: "active", description: "阶段三每次行动攻击所有存活敌人：主要目标承受完整伤害，其余目标承受 40% 伤害。",
     triggerType: "on_action", targetRule: "all_living", maxLevel: 1,
     levels: { 1: { chance: 1, multiplier: 1.3, effectType: "damage", attackType: "ranged", targetRule: "all_living" } },
   },
@@ -472,19 +472,19 @@ export const ADVENTURE_EVENT_DATA = {
 
 export const GIANT_SPINAL_FLUID = Object.freeze({
   id: "giant_spinal_fluid", name: "巨人脊髓液", grade: "rare", price: 20, image: "assets/events/giant_spinal_fluid.png",
-  description: "第一关基础 DEF +10、最大 HP +100，并立即恢复等量 HP。每跨一关及每重复获取一次，本次正属性收益各增加基础值的 20%。", atk: 0, def: 10, maxHp: 100,
+  description: "第一关基础 DEF +10、最大 HP +100，并立即恢复等量 HP。跨关卡及重复获取各增加基础值的 20%，额外收益最多 +100%。", atk: 0, def: 10, maxHp: 100,
 });
 
 export const GUN_DEVIL_FRAGMENT = Object.freeze({
   id: "gun_devil_fragment", name: "枪魔碎片", grade: "rare", price: 20, image: "assets/treasures/gun-devil-fragment.png",
-  description: "第一关基础最大 HP +200，并立即恢复等量 HP。每跨一关及每重复获取一次，本次收益各增加基础值的 20%。", maxHp: 200,
+  description: "第一关基础最大 HP +200，并立即恢复等量 HP。跨关卡及重复获取各增加基础值的 20%，额外收益最多 +100%。", maxHp: 200,
 });
 
 // King's Treasury rewards are data only; their effects are applied by the
 // existing run-character and battle-state rules.
 export const TREASURE_DATA = Object.freeze({
   magic_conch: { id: "magic_conch", grade: "common", name: "神奇海螺", image: "assets/treasures/magic-conch.png", description: "本局可减免的战斗伤害减免 +5 个百分点。", damageReduction: 0.05 },
-  sukuna_finger: { id: "sukuna_finger", grade: "rare", price: 20, name: "宿傩手指", image: "assets/treasures/sukuna-finger.png", description: "第一关基础 ATK +25，最大 HP -150；每跨一关及每重复获取一次，ATK 收益各增加基础值的 20%，最大 HP 代价不变。", atk: 25, maxHp: -150 },
+  sukuna_finger: { id: "sukuna_finger", grade: "rare", price: 20, name: "宿傩手指", image: "assets/treasures/sukuna-finger.png", description: "第一关基础 ATK +25，最大 HP -150；跨关卡及重复获取各增加基础值的 20%，额外收益最多 +100%，最大 HP 代价不变。", atk: 25, maxHp: -150 },
   odm_gear: { id: "odm_gear", grade: "common", name: "立体机动装置", image: "assets/treasures/odm-gear-transparent.png", description: "本局闪避率 +5 个百分点，暴击率 +5 个百分点。", dodgeRateBonus: 0.05, critRateBonus: 0.05 },
   universal_capsule: { id: "universal_capsule", grade: "common", name: "万能胶囊", image: "assets/treasures/universal-capsule.png", description: "每次在篝火实际选择升级技能时，恢复自身最大 HP 的 20%。" },
   rock_lee_weights: { id: "rock_lee_weights", grade: "common", name: "洛克李的负重", image: "assets/treasures/rock-lee-weights.png", description: "获得时当前 SPD 降低 10%；此后每场胜利 SPD +10，胜利成长最多累计 +100。" },
@@ -500,8 +500,10 @@ export const TREASURE_DATA = Object.freeze({
   ninja_footwear: { id: "ninja_footwear", grade: "common", name: "忍者足具", image: "assets/treasures/ninja-footwear.png", price: 15, description: "装备者 SPD +30。", spd: 30 },
   white_spirit_blessing: { id: "white_spirit_blessing", grade: "legendary", name: "白色精灵的加护", image: "assets/treasures/white-spirit-blessing.png", price: 40, description: "每场战斗开始获得当前 DEF×2 的护盾。" },
   oni_hammer: { id: "oni_hammer", grade: "legendary", name: "鬼族铁锤", image: "assets/treasures/oni-hammer.png", price: 40, description: "每次造成伤害使目标叠加一层流血。" },
-  prison_realm: { id: "prison_realm", grade: "superlegendary", name: "狱门疆", image: "assets/treasures/prison-realm.png", price: 180,
-    description: "购买后五条悟加入小队。售价固定180精华，不受任何商店折扣影响。" },
+  piggy_bank: { id: "piggy_bank", grade: "rare", name: "小猪储蓄罐", image: "assets/treasures/piggy-bank.png", price: 20,
+    description: "每次精英或 Boss 战胜利后，按当前精华每满 10 点获得 1 点利息，单次最多获得 10 点。" },
+  prison_realm: { id: "prison_realm", grade: "superlegendary", name: "狱门疆", image: "assets/treasures/prison-realm.png", price: 130,
+    description: "购买后五条悟加入小队。售价固定130精华，不受任何商店折扣影响。" },
   vip_card: { id: "vip_card", grade: "common", name: "VIP卡", image: "assets/treasures/vip-card.png", price: 15, description: "商店所有商品八折，折扣购买3件商品或后续进入2次商店后失效。" },
   premium_vip_card: { id: "premium_vip_card", grade: "legendary", name: "高级VIP卡", image: "assets/treasures/vip-card-premium.png", price: 40, description: "商店所有商品六折，折扣购买5件商品或后续进入4次商店后失效。" },
 });
