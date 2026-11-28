@@ -196,14 +196,14 @@ test("shop uses separate common, rare and legendary pools and VIP prices refresh
   campaign.essence = 100;
   assert.ok(buyShopItem(campaign, 0, campaign.playerId));
   assert.equal(campaign.activeShop.purchases[0].price, 15);
-  assert.equal(campaign.activeShop.slots[1].price, 12);
+  assert.equal(campaign.activeShop.slots[1].price, 11);
   assert.ok(buyShopItem(campaign, 1, campaign.playerId));
-  assert.equal(campaign.activeShop.purchases[1].price, 12);
+  assert.equal(campaign.activeShop.purchases[1].price, 11);
   registerShopEntry(campaign, "shop-B");
   registerShopEntry(campaign, "shop-B");
   assert.equal(campaign.shopDiscount.enteredShops, 1);
   registerShopEntry(campaign, "shop-C");
   assert.equal(campaign.shopDiscount.expired, true);
   activateVipCard(campaign, "premium_vip_card");
-  assert.equal(campaign.shopDiscount.multiplier, .6);
+  assert.equal(campaign.shopDiscount.multiplier, .5);
 });

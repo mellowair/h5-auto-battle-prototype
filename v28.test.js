@@ -30,7 +30,7 @@ test("V2.8 damage rules and Darkness Devil debuff immunity", () => {
   assert.ok(hit.actualDamage > 0);
   assert.equal(dark.characters[1].bleedStacks ?? 0, 0);
   assert.equal(dark.characters[1].gojoVulnerableUntilRound ?? 0, 0);
-  assert.equal(SKILL_DATA["yoru-gun-summon"].levels[1].ignoreDefenseFraction, .25);
+  assert.equal(SKILL_DATA["yoru-gun-summon"].levels[1].ignoreDefenseFraction, .5);
 });
 
 test("bleed batches expire independently and heal their living source", () => {

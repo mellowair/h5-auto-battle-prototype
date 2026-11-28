@@ -3,7 +3,7 @@ import { evolvedBattlePresentation } from "./evolvedVisuals.js";
 import { fragmentCount, GUN_DEVIL, HIDDEN_BOSS_RULES } from "./hiddenBoss.js";
 import { STAGE_FOUR_BOSS, STAGE_FOUR_ENEMY_STATS, getStageFourUnit, pickStageFourUnits, stageFourBattle } from "./stageFour.js";
 import { MAX_PARTY_MEMBERS, recruitPartyMember as recruitPartyMemberInternal } from "./partyRecruitment.js";
-import { activateVipCard, buyShopItem, essenceRewardForBattle, generateShopInventory, previewShopItem, registerShopEntry } from "./shop.js";
+import { activateVipCard, buyShopItem as buyShopItemInternal, essenceRewardForBattle, generateShopInventory, previewShopItem, registerShopEntry } from "./shop.js";
 import { GIANT_SPINAL_FLUID, GUN_DEVIL_FRAGMENT, SKILL_DATA, TREASURE_DATA } from "./skills.js";
 import { SHOP_RULES } from "./shopConfig.js";
 import { grantSealedLimb } from "./sealedCard.js";
@@ -70,23 +70,38 @@ function applyVictoryTreasureGrowth(campaign) {
 export function applyRadarEssenceGrowth(campaign, amount) {
   const gained = Math.max(0, Math.floor(amount ?? 0));
   const rewards = [];
-  if (!gained) return rewards;
-  const rarePool = [GIANT_SPINAL_FLUID, GUN_DEVIL_FRAGMENT,
-    ...Object.values(TREASURE_DATA).filter((item) => item.grade === "rare")];
+  const rarePool = [...new Map([GIANT_SPINAL_FLUID, GUN_DEVIL_FRAGMENT,
+    ...Object.values(TREASURE_DATA).filter((item) => item.grade === "rare")]
+    .map((item) => [item.id, item])).values()];
   if (!rarePool.length) return rewards;
   for (const id of campaign.partyIds ?? []) {
     const member = campaign.partyStates?.[id];
     if (!member) continue;
     for (const effect of [...(member.permanentEffects ?? [])].filter((entry) => entry.id === "dragon_radar")) {
+      if (!effect.initialRewardGranted) {
+        if (!campaign.radarInitialRewardGranted) {
+          const treasure = rarePool[Math.min(rarePool.length - 1, Math.floor(campaign.random() * rarePool.length))];
+          const sourceId = `dragon-radar:${effect.sourceId}:initial`;
+          if (grantEventTreasure(member, sourceId, treasure.id, campaign.stageId, "龙珠雷达获得奖励")) {
+            rewards.push({ characterId: id, treasureId: treasure.id, name: treasure.name, sourceId });
+            campaign.radarInitialRewardGranted = true;
+          }
+        }
+        effect.initialRewardGranted = true;
+      }
       effect.essenceProgress = (effect.essenceProgress ?? 0) + gained;
+      let batchPool = [...rarePool];
       while (effect.essenceProgress >= 20) {
-        effect.essenceProgress -= 20;
-        effect.essenceRewardsGranted = (effect.essenceRewardsGranted ?? 0) + 1;
-        const index = Math.min(rarePool.length - 1, Math.floor(campaign.random() * rarePool.length));
-        const treasure = rarePool[index];
-        const sourceId = `dragon-radar:${effect.sourceId}:${effect.essenceRewardsGranted}`;
+        if (!batchPool.length) batchPool = [...rarePool]; // Pool shortage starts a new draw cycle.
+        const index = Math.min(batchPool.length - 1, Math.floor(campaign.random() * batchPool.length));
+        const [treasure] = batchPool.splice(index, 1);
+        const next = (effect.essenceRewardsGranted ?? 0) + 1;
+        const sourceId = `dragon-radar:${effect.sourceId}:${next}`;
         const awarded = grantEventTreasure(member, sourceId, treasure.id, campaign.stageId, "龙珠雷达精华奖励");
-        if (awarded) rewards.push({ characterId: id, treasureId: treasure.id, name: treasure.name, sourceId });
+        if (!awarded) break;
+        effect.essenceProgress -= 20;
+        effect.essenceRewardsGranted = next;
+        rewards.push({ characterId: id, treasureId: treasure.id, name: treasure.name, sourceId });
       }
     }
   }
@@ -568,6 +583,10 @@ export function prepareBattle(campaign) {
       : stageThreeNormal ? getStageThreeNormalEnemyStats(enemyId, routeStep)
       : battle.enemyBaseStats?.[enemyId] ?? (campaign.stageId === 1 && battle.type === "normal"
         ? { ...template, atk: template.atk + 10 } : template);
+    const hiddenScale = battle.hiddenGuy || battle.hiddenArima
+      ? { 2: 1, 3: 1.2, 4: 1.5 }[campaign.stageId] ?? 1
+      : battle.hiddenBoss && enemyId === GUN_DEVIL.id
+        ? { 2: 1, 3: 1, 4: 1.2 }[campaign.stageId] ?? 1 : 1;
     const baseHp = baseStats.hp ?? baseStats.maxHp;
     const enemyGrowth = stageTwoNormal || stageThreeNormal || battle.type === "elite" ||
       battle.enemyGrowthExemptIds?.includes(enemyId) ? { hp: 1, atk: 1, def: 1 } : routeGrowth;
@@ -576,7 +595,7 @@ export function prepareBattle(campaign) {
     const curse = campaign.runCharacterState.eventSeries?.deathNote?.curse;
     const curseMultiplier = curse?.stageId === campaign.stageId
       ? battle.type === "elite" ? curse.eliteHpMultiplier : battle.type === "boss" ? curse.bossHpMultiplier : 1 : 1;
-    const maxHp = Math.max(1, Math.floor(Math.floor(baseHp * enemyGrowth.hp) * normalScale * trialScale * curseMultiplier));
+    const maxHp = Math.max(1, Math.floor(Math.floor(baseHp * enemyGrowth.hp) * normalScale * trialScale * curseMultiplier * hiddenScale));
     const summonedGuard = template.summonPassive?.unitId === "guard" ? (() => {
       const guard = enemyTemplates.get("guard");
       const stageStats = campaign.stageId === 1 ? guard
@@ -619,6 +638,7 @@ export function prepareBattle(campaign) {
       ...(campaign.localTestStoryFlow && battle.hiddenBoss && enemyId === GUN_DEVIL.id
         ? { localTestYoruHp: 1 } : {}),
       nightGuyEligible: Boolean(battle.hiddenGuy && enemyId === "might-guy"),
+      hiddenBossScale: hiddenScale,
       ...(mimic ? {
         mimicSourceId: mimic.id, animationTiming: mimic.animationTiming,
         asset: mimic.asset, animations: { ...mimic.animations, death: template.deathAnimation }, visualId: mimic.visualId ?? mimic.id,
@@ -647,9 +667,9 @@ export function prepareBattle(campaign) {
         skillAnimationMap: { "c4-garuda": "skill1" },
       } : {}),
       hp: mimic?.maxHp ?? maxHp, maxHp: mimic?.maxHp ?? maxHp, currentHp: mimic?.currentHp ?? maxHp,
-      atk: mimic?.atk ?? (baseStats.atk === 0 ? 0 : Math.max(1, Math.floor(Math.floor(baseStats.atk * enemyGrowth.atk) * normalScale * trialScale))),
-      def: mimic?.def ?? Math.max(1, Math.floor(Math.floor(baseStats.def * enemyGrowth.def) * normalScale * trialScale)),
-      spd: mimic?.spd ?? Math.max(1, Math.floor(baseStats.spd * normalScale * trialScale)),
+      atk: mimic?.atk ?? (baseStats.atk === 0 ? 0 : Math.max(1, Math.floor(Math.floor(baseStats.atk * enemyGrowth.atk) * normalScale * trialScale * hiddenScale))),
+      def: mimic?.def ?? Math.max(1, Math.floor(Math.floor(baseStats.def * enemyGrowth.def) * normalScale * trialScale * hiddenScale)),
+      spd: mimic?.spd ?? Math.max(1, Math.floor(baseStats.spd * normalScale * trialScale * hiddenScale)),
       ...(summonedGuard ? { summonPassive: { ...template.summonPassive, unit: summonedGuard } } : {}),
       ...(template.type === "elite" || template.activeSkills?.length ? {
         team: "enemy", row: template.row ?? "front",
@@ -805,6 +825,7 @@ export function claimFateReward(campaign, recipientId, treasureId = null) {
     const selectedId = offer.type === "medium" ? treasureId : offer.treasureId;
     if (!offer.choices.includes(selectedId)) return false;
     result = grantEventTreasure(member, sourceId, selectedId, campaign.stageId, "命运石之门实验奖励");
+    if (result) applyRadarEssenceGrowth(campaign, 0);
     if (result && ["vip_card", "premium_vip_card"].includes(selectedId)) activateVipCard(campaign, selectedId);
   }
   if (!result) return false;
@@ -1238,7 +1259,7 @@ export function completeSettlement(campaign) {
 export function finishPartyReplacement(campaign, replaceId) {
   if (campaign?.status !== "party_replacement" || !campaign.pendingRecruitment) return false;
   const { characterId, sourceId, resumeStatus } = campaign.pendingRecruitment;
-  if (!recruitPartyMember(campaign, characterId, sourceId, replaceId)) return false;
+  if (replaceId !== "__keep_party__" && !recruitPartyMember(campaign, characterId, sourceId, replaceId)) return false;
   campaign.pendingRecruitment = null;
   campaign.status = resumeStatus ?? (campaign.devBattleOnly ? "victory" : campaign.activeNode?.type === "campfire" ? "event" : "route");
   if (campaign.status === "route") generateRouteOptions(campaign);
@@ -1452,6 +1473,7 @@ export function claimCampaignTreasure(campaign, treasureId, recipientId) {
     campaign.partyStates[recipientId], recipientId);
   if (!effect) return false;
   if (["vip_card", "premium_vip_card"].includes(treasureId)) activateVipCard(campaign, treasureId);
+  applyRadarEssenceGrowth(campaign, 0);
   effect.sourceLabel = "王之宝库奇遇";
   effect.stageId = campaign.stageId;
   campaign.playerHp = campaign.runCharacterState.currentHp;
@@ -1816,6 +1838,7 @@ export function resolveCampaignEvent(campaign, choiceId = null, skillId = null) 
   }
   if (!result) return false;
   campaign.pendingEvent = campaign.runCharacterState.eventResults[campaign.activeNode.id] ?? campaign.pendingEvent;
+  applyRadarEssenceGrowth(campaign, 0);
   if (result.result?.vipTicket) campaign.vipTrialTicket = { used: false, shopId: null, multiplier: .6 };
   if (result.result?.treasureId === "premium_vip_card") activateVipCard(campaign, "premium_vip_card");
   campaign.playerHp = campaign.runCharacterState.currentHp;
@@ -1947,6 +1970,7 @@ export function claimMakimaTreasureReward(campaign, recipientId, treasureId) {
   const result = grantEventTreasure(campaign.partyStates[recipientId], sourceId, treasureId,
     campaign.stageId, `玛奇玛战斗奖励第 ${offer.number} 次`);
   if (!result) return false;
+  applyRadarEssenceGrowth(campaign, 0);
   campaign.pendingMakimaReward.treasureClaims.push({ recipientId, treasureId, sourceId });
   campaign.pendingMakimaReward.treasureChoices = null;
   if (campaign.pendingMakimaReward.treasureClaims.length >= 2) campaign.pendingMakimaReward.phase = "stat";
@@ -2189,7 +2213,12 @@ export function leaveShop(campaign) {
   return completeActiveNode(campaign);
 }
 
-export { buyShopItem, previewShopItem };
+export function buyShopItem(campaign, index, recipientId, replaceId) {
+  const result = buyShopItemInternal(campaign, index, recipientId, replaceId);
+  if (result) applyRadarEssenceGrowth(campaign, 0);
+  return result;
+}
+export { previewShopItem };
 
 function stageOffer(campaign, state, key) {
   const offerId = `stage-transition:${key}`;

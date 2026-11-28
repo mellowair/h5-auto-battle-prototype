@@ -8,7 +8,7 @@ export const SKILL_DATA = {
     description: "每场战斗开局掷骰一次，获得持续本场的攻击、暴击、减伤、回血或吸血增益；掷出 6 点胜利后额外获得 10 精华。",
     battleEffectAsset: "assets/events/slot-dice.svg", levels: { 1: {} } },
   "darkness-sever": { id: "darkness-sever", name: "暗之斩", type: "active", triggerType: "on_action",
-    description: "50%概率向我方全体造成相当于当前ATK的伤害，每名目标附加10层流血；有护盾者再附加5层。",
+    description: "50%概率向我方全体造成相当于当前ATK的伤害，每名命中目标附加3层流血。",
     levels: { 1: { chance: .5, multiplier: 1, effectType: "damage", attackType: "ranged", targetRule: "all_living" } } },
   "gojo-infinity": { id: "gojo-infinity", name: "无下限", type: "passive", passive: true, maxLevel: 1,
     description: "减免 60% 普通攻击伤害；主动技能、持续伤害仍可命中。", levels: { 1: {} } },
@@ -30,8 +30,8 @@ export const SKILL_DATA = {
   "yoru-tank": { id: "yoru-tank", name: "战车", type: "passive", passive: true,
     description: "受玩家攻击时有 60% 概率减免本次应受伤害的 60%，将实际减免量的 20% 作为真实伤害返还攻击者。", levels: { 1: {} } },
   "yoru-gun-summon": { id: "yoru-gun-summon", name: "枪之恶魔射击", type: "active", triggerType: "on_action",
-    description: "每阶段第 2 回合首次施放，此后每 2 回合一次；瞄准当前 DEF 最低的目标，以当前 ATK 的 2 倍攻击并无视其 25% DEF。",
-    levels: { 1: { multiplier: 2, effectType: "damage", attackType: "ranged", lowestDefenseTarget: true, ignoreDefenseFraction: .25 } } },
+    description: "每阶段第 2 回合首次施放，此后每 2 回合一次；瞄准当前 DEF 最低的目标，以当前 ATK 的 2 倍攻击并无视其 50% DEF。",
+    levels: { 1: { multiplier: 2, effectType: "damage", attackType: "ranged", lowestDefenseTarget: true, ignoreDefenseFraction: .5 } } },
   "iron-bell": { id: "iron-bell", name: "金钟罩铁布衫", type: "passive", passive: true,
     description: "DEF +30；被普通攻击或主动技能命中且自身当前 DEF 严格高于伤害来源时，按实际承伤的 50% 造成真实伤害反击。", battleEffectAsset: "assets/shop/iron-bell-effect.png", levels: { 1: {} } },
   "armament-haki": { id: "armament-haki", name: "武装色霸气", type: "passive", passive: true,
@@ -483,7 +483,7 @@ export const GUN_DEVIL_FRAGMENT = Object.freeze({
 // King's Treasury rewards are data only; their effects are applied by the
 // existing run-character and battle-state rules.
 export const TREASURE_DATA = Object.freeze({
-  mystery_card: { id: "mystery_card", grade: "legendary", rewardPool: false, name: "神秘卡牌", image: "assets/treasures/mystery-card.svg", price: 40,
+  mystery_card: { id: "mystery_card", grade: "legendary", rewardPool: false, name: "神秘卡牌", image: "assets/treasures/mystery-card.png", price: 40,
     description: "击败隐藏敌人可获得被封印的四肢。集齐四个四肢与一个头颅，即可唤醒卡牌的神秘力量。" },
   sealed_head: { id: "sealed_head", grade: "legendary", rewardPool: false, name: "被封印的头颅", image: "assets/treasures/sealed-head.svg", price: 30,
     description: "最大 HP +10%；佩戴者每场战斗第一次攻击造成真实伤害。购买神秘卡牌后可在商店出现。" },
@@ -500,20 +500,20 @@ export const TREASURE_DATA = Object.freeze({
   angel_breath: { id: "angel_breath", grade: "legendary", name: "大天使的气息", image: "assets/treasures/angel-breath.png", description: "每场战斗结束后永久增加 50 最大 HP，并恢复最大 HP 的 30%。", battleEndHealRatio: 0.30, battleEndMaxHpGain: 50 },
   stone_mask: { id: "stone_mask", grade: "legendary", name: "石鬼面", image: "assets/treasures/stone-mask.png", description: "本局吸血 +25 个百分点；持有者只能通过吸血恢复 HP，篝火、治疗和关卡结算均无法回血。", lifesteal: 0.25, blocksCampfireHeal: true },
   nichirin_blade: { id: "nichirin_blade", grade: "legendary", name: "日轮刀", image: "assets/treasures/nichirin-blade.png", description: "每次伤害命中后，额外造成目标剩余当前 HP 的 10% 真实伤害，不会再次触发自身。", normalAttackCurrentHpRatio: 0.10 },
-  dragon_radar: { id: "dragon_radar", grade: "legendary", name: "龙珠雷达", image: "assets/treasures/dragon-radar.png", description: "获得后每累计新获得 20 精华，立即随机获得一件稀有宝物；剩余进度保留，不扣除所持精华。" },
+  dragon_radar: { id: "dragon_radar", grade: "legendary", name: "龙珠雷达", image: "assets/treasures/dragon-radar.png", description: "获得后立即随机获得一件稀有宝物；此后每累计新获得 20 精华，再随机获得一件稀有宝物；剩余进度保留，不扣除所持精华。" },
   hogyoku_fragment: { id: "hogyoku_fragment", grade: "legendary", name: "崩玉碎片", image: "assets/treasures/hogyoku-fragment.png", description: "每击败一名精英，全队随机获得最大 HP +100、ATK +10、DEF +10 或 SPD +10；最多触发 10 次。" },
   shikon_fragment: { id: "shikon_fragment", grade: "legendary", name: "四魂之玉碎片", image: "assets/treasures/shikon-fragment.png", description: "当前战斗中超过最大 HP 的治疗量转化为护盾，不重复计入 HP 回复。" },
   quinque_crit: { id: "quinque_crit", grade: "legendary", name: "库因克-暴击", image: "assets/treasures/quinque-crit.png", price: 40, description: "自身 HP 低于 60% 时，暴击率 +30 个百分点、暴击伤害 +20%；与库因克-格挡同持时改为 +50 个百分点、+40%。" },
   quinque_guard: { id: "quinque_guard", grade: "legendary", name: "库因克-格挡", image: "assets/treasures/quinque-guard.png", price: 40, description: "受到伤害时有 15% 概率减免本次伤害的 70%，每场最多 2 次；与库因克-暴击同持时改为 25% 概率减免 90%，每场最多 3 次。" },
   ninja_footwear: { id: "ninja_footwear", grade: "common", name: "忍者足具", image: "assets/treasures/ninja-footwear.png", price: 15, description: "装备者 SPD +30。", spd: 30 },
-  white_spirit_blessing: { id: "white_spirit_blessing", grade: "legendary", name: "白色精灵的加护", image: "assets/treasures/white-spirit-blessing.png", price: 40, description: "每场战斗开始获得当前 DEF×2 的护盾。" },
+  white_spirit_blessing: { id: "white_spirit_blessing", grade: "legendary", name: "白色精灵的加护", image: "assets/treasures/white-spirit-blessing.png", price: 40, description: "每场战斗开始获得当前 DEF×2 的护盾；剩余护盾可跨回合保留。" },
   oni_hammer: { id: "oni_hammer", grade: "legendary", name: "鬼族铁锤", image: "assets/treasures/oni-hammer.png", price: 40, description: "每次造成伤害使目标叠加一层流血。" },
   piggy_bank: { id: "piggy_bank", grade: "rare", name: "小猪储蓄罐", image: "assets/treasures/piggy-bank.png", price: 20,
     description: "每次精英或 Boss 战胜利后，按当前精华每满 10 点获得 1 点利息，单次最多获得 10 点。" },
   prison_realm: { id: "prison_realm", grade: "superlegendary", name: "狱门疆", image: "assets/treasures/prison-realm.png", price: 130,
     description: "购买后五条悟加入小队。售价固定130精华，不受任何商店折扣影响。" },
-  vip_card: { id: "vip_card", grade: "common", name: "VIP卡", image: "assets/treasures/vip-card.png", price: 15, description: "商店所有商品八折，折扣购买3件商品或后续进入2次商店后失效。" },
-  premium_vip_card: { id: "premium_vip_card", grade: "legendary", name: "高级VIP卡", image: "assets/treasures/vip-card-premium.png", price: 40, description: "商店所有商品六折，折扣购买5件商品或后续进入4次商店后失效。" },
+  vip_card: { id: "vip_card", grade: "common", name: "VIP卡", image: "assets/treasures/vip-card.png", price: 15, description: "商店所有商品七折，折扣购买3件商品或后续进入2次商店后失效。" },
+  premium_vip_card: { id: "premium_vip_card", grade: "legendary", name: "高级VIP卡", image: "assets/treasures/vip-card-premium.png", price: 40, description: "商店所有商品五折，折扣购买5件商品或后续进入4次商店后失效。" },
 });
 
 export const ELITE_BONUS_REWARDS = [

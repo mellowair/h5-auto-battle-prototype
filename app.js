@@ -1344,7 +1344,7 @@ function renderAllyStatusIcons() {
       statuses.push({ id: `gojo-vulnerable-${unit.id}`, name: `${unit.name} · 易伤`,
         image: "assets/status-bleed.svg", tone: "debuff", description: "受到伤害增加 15%，持续 1 回合。" });
     if (unit.darknessPhaseActive) statuses.push({ id: "darkness-phase", name: "黑暗再临",
-      image: unit.asset, tone: "buff", description: "暗之恶魔 ATK 增加 150%；我方不能使用主动技能。" });
+      image: unit.asset, tone: "buff", description: "暗之恶魔 ATK 为基础值的 150%；白昼为基础值的 75%。我方不能使用主动技能。" });
     if (unit.darknessVanish) statuses.push({ id: "darkness-vanish", name: "暗魔·虚化",
       image: "assets/stage4-darkness/vanish.png", tone: "debuff",
       description: "暗之恶魔保持虚化姿势；普通攻击与技能闪避率均增加 40 个百分点，直到下一次攻击。" });
@@ -2451,14 +2451,14 @@ function playEvent(event, finish) {
       updateHealth(target);
     }
     const messages = {
-      "darkness-phase": event.active ? "暗之恶魔进入黑暗再临：ATK +150%，我方主动技能暂时失效。" : "黑暗再临结束，主动技能恢复。",
+      "darkness-phase": event.active ? "暗之恶魔进入黑暗再临：ATK 为基础值的 150%，我方主动技能暂时失效。" : event.initial ? "白昼降临：暗之恶魔 ATK 为基础值的 75%。" : "黑暗再临结束，暗之恶魔 ATK 为基础值的 75%，主动技能恢复。",
       "darkness-vanish": `暗之恶魔虚化，闪避率 +40 个百分点${event.healed ? `，恢复 ${event.healed} HP` : ""}。`,
       "darkness-vanish-end": "暗之恶魔攻击，虚化消失。",
       "gojo-domain": `五条悟展开无量空处，恢复 ${event.restored} HP；其余单位眩晕一次。`,
       "gojo-domain-end": "无量空处结束。",
       "gojo-domain-execute": `无量空处处决了 ${target?.name ?? "敌人"}。`,
       "stage4-buff-clear": `永恒恶魔清除了 ${target?.name ?? "目标"} 的增益状态。`,
-      "stage4-swamp-heal": `沼气巨人从中毒伤害中恢复 ${event.amount} HP。`,
+      "stage4-swamp-heal": `沼气巨人使中毒层数达到 5 的倍数，恢复 ${event.amount} HP。`,
     };
     addLog(messages[event.type], event.type.startsWith("gojo") ? "log-ally" : "log-enemy");
     renderAllyStatusIcons();
@@ -5571,9 +5571,11 @@ function purchaseShopSlot(index) {
     $("#shop-detail-buy").textContent = "请先选择离队伙伴";
     return false;
   }
+  const previousRadarRewards = campaign.lastRadarRewards?.length ?? 0;
   const result = buyShopItem(campaign, index, selectedShopRecipientId, selectedShopReplaceId);
+  const radarRewards = (campaign.lastRadarRewards ?? []).slice(previousRadarRewards);
   const alreadyOwned = !result && previewShopItem(campaign, campaign.activeShop.slots[index], selectedShopRecipientId)?.alreadyOwned;
-  $("#shop-feedback").textContent = result ? `购买成功：${campaign.activeShop.slots[index].name}交给${partyPresentation(selectedShopRecipientId)?.name ?? selectedShopRecipientId}，精华 -${campaign.activeShop.purchases.at(-1)?.price}。${campaign.sealedCardMessage ?? ""}` : alreadyOwned ? "该角色已拥有此药剂。" : "购买未完成，请查看余额或角色是否已学会该技能。";
+  $("#shop-feedback").textContent = result ? `购买成功：${campaign.activeShop.slots[index].name}交给${partyPresentation(selectedShopRecipientId)?.name ?? selectedShopRecipientId}，精华 -${campaign.activeShop.purchases.at(-1)?.price}。${campaign.sealedCardMessage ?? ""}${radarRewards.length ? ` 龙珠雷达立即获得：${radarRewards.map((reward) => reward.name).join("、")}。` : ""}` : alreadyOwned ? "该角色已拥有此药剂。" : "购买未完成，请查看余额或角色是否已学会该技能。";
   if (result) campaign.sealedCardMessage = null;
   if (!result) $("#shop-detail-description").textContent = alreadyOwned ? "该角色已拥有此药剂，请选择其他角色。" : "购买未完成：请确认精华足够，且该角色尚未学会这本技能书。";
   if (result) { $("#shop-detail-dialog").close(); renderShop(); }
@@ -6076,8 +6078,9 @@ function renderPartyReplacement() {
     PLAYABLE_CHARACTERS.find((unit) => unit.id === campaign.pendingRecruitment.characterId);
   const partners = campaign.partyIds.filter((id) => id !== campaign.playerId);
   renderDecisionScreen("选择离队伙伴", `${incoming?.name ?? "新队员"}即将入队。请选择一名伙伴离队；该伙伴的属性、技能和宝物会保留在本局存档。`,
-    partners.map((id) => decisionChoice(id, partyPresentation(id)?.name ?? id, "离队并保留完整状态")),
-    "确认替换", (id) => {
+    [...partners.map((id) => decisionChoice(id, partyPresentation(id)?.name ?? id, "离队并保留完整状态")),
+      decisionChoice("__keep_party__", "不替换", "保留当前小队，新队员不入队。")],
+    "确认选择", (id) => {
       if (!finishPartyReplacement(campaign, id)) return false;
       saveCampaign();
       renderSquad();

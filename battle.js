@@ -114,7 +114,8 @@ export function initializeBattle(config = CHARACTER_DATA, options = {}) {
     agingSkillSuppression,
     hiddenBoss: characters.some((unit) => unit.id === GUN_DEVIL.id)
       ? { phase: 1, phaseStartedRound: 1, convertedPartnerId: null,
-        localTestYoruHp: characters.find((unit) => unit.id === GUN_DEVIL.id)?.localTestYoruHp ?? null } : null,
+        localTestYoruHp: characters.find((unit) => unit.id === GUN_DEVIL.id)?.localTestYoruHp ?? null,
+        stageScale: characters.find((unit) => unit.id === GUN_DEVIL.id)?.hiddenBossScale ?? 1 } : null,
     random: Math.random,
   };
   const fallingDevil = characters.find((unit) => unit.id === "falling-devil" && unit.team === "enemy");
@@ -400,11 +401,12 @@ function applyTrialDamage(state, target, requested, kind = "attack", quinqueChec
   let nightGuyTriggered = false;
   if (target.nightGuyEligible && !target.nightGuyActive && target.currentHp < target.maxHp * .3) {
     target.nightGuyActive = true;
-    target.maxHp += 500;
+    const scale = target.hiddenBossScale ?? 1;
+    target.maxHp += Math.floor(500 * scale);
     target.hp = target.maxHp;
     target.currentHp = target.maxHp;
-    target.atk += 600;
-    target.def += 100;
+    target.atk += Math.floor(600 * scale);
+    target.def += Math.floor(100 * scale);
     nightGuyTriggered = true;
     state.eventSink?.push({ type: "night-guy-transform", round: state.round, attackerId: target.id,
       currentHp: target.currentHp, maxHp: target.maxHp, atk: target.atk, def: target.def, spd: target.spd });
@@ -454,14 +456,16 @@ function syncNineTailsPassive(unit, state) {
   if (unit.passiveSkillId !== "naruto-nine-tails-bond") return;
   const passive = SKILL_DATA["naruto-nine-tails-bond"].levels[1];
   const low = unit.currentHp > 0 && unit.currentHp < unit.maxHp * passive.lowHpThreshold;
-  const teammate = state.characters.find((entry) => entry.team === unit.team && entry.originalTeam === "ally" && entry.id !== unit.id && !entry.summonerId);
-  const teammateLow = Boolean(teammate && (teammate.currentHp <= 0 || teammate.currentHp < teammate.maxHp * passive.teammateThreshold));
+  const lowTeammates = state.characters.filter((entry) => entry.team === unit.team && entry.originalTeam === "ally" &&
+    entry.id !== unit.id && !entry.summonerId &&
+    (entry.currentHp <= 0 || entry.currentHp < entry.maxHp * passive.teammateThreshold));
+  const teammateLow = lowTeammates.length > 0;
   const selfBonus = low ? Math.floor(unit.evolutionBaseAtk * passive.attackBonusRatio) : 0;
   const teamBonus = teammateLow ? Math.floor(unit.evolutionBaseAtk * passive.teammateAttackBonusRatio) : 0;
   unit.atk += selfBonus - unit.nineTailsLowHpBonus + teamBonus - unit.nineTailsTeammateBonus;
   unit.nineTailsLowHpBonus = selfBonus;
   unit.nineTailsTeammateBonus = teamBonus;
-  unit.nineTailsTriggeredIds = teammateLow ? [teammate.id] : [];
+  unit.nineTailsTriggeredIds = lowTeammates.map((entry) => entry.id);
   unit.nineTailsLowHpActive = low;
 }
 
@@ -548,6 +552,11 @@ export function isBattleOver(state) {
     const yoruSkillConfig = SKILL_DATA["yoru-gun-summon"];
     const yoruSkill = { ...yoruSkillConfig, ...yoruSkillConfig.levels[1], level: 1 };
     const yoru = initializeBattle([{ ...YORU, rosterOrder: 2, skills: [yoruSkill], skill: yoruSkill }]).characters[0];
+    const hiddenScale = state.hiddenBoss.stageScale ?? 1;
+    for (const stat of ["maxHp", "atk", "def", "spd"]) {
+      yoru[stat] = Math.floor(yoru[stat] * hiddenScale);
+      yoru.entryPanelStats[stat] = yoru[stat];
+    }
     const absorbed = Object.fromEntries(["maxHp", "atk", "def", "spd"].map((stat) =>
       [stat, Math.floor((partner?.[stat] ?? 0) * .7)]));
     for (const stat of ["maxHp", "atk", "def", "spd"]) yoru[stat] += absorbed[stat];
@@ -1804,15 +1813,6 @@ function resolveTrialRoundEnd(state) {
       events.push({ type: "trial-dot", targetId: unit.id, round: state.round, name: effect,
         stacks, stunnedBurn, damage: before - unit.currentHp, hpAfter: unit.currentHp, bleedHeals,
         maxHpAfter: unit.maxHp, targetDied: died, effect: result });
-      if (effect === "中毒" && before > unit.currentHp) {
-        const swamp = state.characters.find((entry) => entry.id === "swamp-giant" && entry.stageFourVariant &&
-          entry.team !== unit.team && entry.alive);
-        if (swamp) {
-          const healed = applyBattleHeal(swamp, before - unit.currentHp);
-          if (healed) events.push({ type: "stage4-swamp-heal", round: state.round,
-            attackerId: swamp.id, amount: healed, hpAfter: swamp.currentHp });
-        }
-      }
       if (died) resolveAhFuDefeat(state, unit, events);
     }
   }
@@ -2113,13 +2113,15 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
     if (darkness) {
       // Rounds 5–9, 15–19, ... are five full turns; the bonus ends at round 10/20.
       const active = state.round >= 5 && state.round % 10 >= 5;
-      const bonus = active ? Math.floor(darkness.entryPanelStats.atk * 1.5) : 0;
+      const bonus = Math.floor(darkness.entryPanelStats.atk * (active ? .5 : -.25));
       darkness.atk += bonus - (darkness.darknessPhaseBonus ?? 0);
       darkness.darknessPhaseBonus = bonus;
-      if (active !== Boolean(darkness.darknessPhaseActive)) {
+      if (!darkness.darknessPhaseInitialized || active !== Boolean(darkness.darknessPhaseActive)) {
+        const initial = !darkness.darknessPhaseInitialized;
+        darkness.darknessPhaseInitialized = true;
         darkness.darknessPhaseActive = active;
         events.push({ type: "darkness-phase", round: state.round, attackerId: darkness.id,
-          active, atk: darkness.atk });
+          active, initial, atk: darkness.atk });
       }
     }
     const gojo = state.characters.find((unit) => unit.id === "gojo" && unit.alive);
@@ -2257,8 +2259,15 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
       }
       if (selectedSkill?.id === "swamp-poison-flask") {
         const targets = state.characters.filter((unit) => unit.team !== attacker.team && unit.alive && unit.currentHp > 0);
-        for (const target of targets) if (canReceiveDebuff(target))
-          target.poisonStacks = (target.poisonStacks ?? 0) + selectedSkill.stacks;
+        for (const target of targets) if (canReceiveDebuff(target)) {
+          const previous = target.poisonStacks ?? 0;
+          target.poisonStacks = previous + selectedSkill.stacks;
+          if (attacker.stageFourVariant && Math.floor(target.poisonStacks / 5) > Math.floor(previous / 5)) {
+            const healed = applyBattleHeal(attacker, Math.floor(attacker.maxHp * .2));
+            if (healed) events.push({ type: "stage4-swamp-heal", round: state.round,
+              attackerId: attacker.id, amount: healed, hpAfter: attacker.currentHp, targetId: target.id });
+          }
+        }
         events.push({ type: "swamp-poison", round: state.round, attackerId: attacker.id,
           skillId: selectedSkill.id, skillName: selectedSkill.name,
           targets: targets.map((unit) => ({ id: unit.id, stacks: unit.poisonStacks })) });
@@ -2399,7 +2408,6 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
         const struck = heavenly ? (targets[0]?.alive ? targets[0] : chooseTarget(state, attacker, random))
           : targets[attacker.elitePassiveId === "toji-heavenly-restriction" ? 0 : index];
         if (!struck?.alive || struck.currentHp <= 0) break;
-        const targetHadShield = (struck.shieldHp ?? 0) > 0;
         const event = gilgameshCast === 4
           ? resolveTrueDamageSkill(state, attacker, struck, skill, Math.floor(struck.maxHp * skill.trueDamageRatio))
           : executeAttack(state, attacker, struck, random, {
@@ -2409,7 +2417,7 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
         });
         if (!event) continue;
         if (skill?.id === "darkness-sever" && !event.dodged && canReceiveDebuff(struck)) {
-          const stacks = targetHadShield ? 15 : 10;
+          const stacks = 3;
           applyBleed(state, attacker, struck, stacks, "darkness-sever");
           event.bleedStacks = struck.bleedStacks;
           event.bleedStacksApplied = (event.bleedStacksApplied ?? 0) + stacks;

@@ -291,8 +291,8 @@ test("Darkness Devil uses five full rounds per phase and vanishing replaces its 
     { ...STAGE_FOUR_BOSS, skills: [skill], skill, critChance: 0 },
   ], () => .99);
   const phase = result.events.filter((event) => event.type === "darkness-phase");
-  assert.deepEqual(phase.slice(0, 1).map((event) => [event.round, event.active, event.atk]),
-    [[5, true, 2497]]);
+  assert.deepEqual(phase.slice(0, 2).map((event) => [event.round, event.active, event.atk]),
+    [[1, false, 749], [5, true, 1498]]);
   assert.ok(result.events.some((event) => event.type === "darkness-vanish" && event.round === 5));
   assert.ok(!result.events.some((event) => event.type === "attack" && event.attackerId === STAGE_FOUR_BOSS.id));
   const skillResult = simulateBattle([

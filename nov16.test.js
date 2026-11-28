@@ -18,7 +18,7 @@ test("dragon radar counts only essence earned after pickup and awards multiple r
   assert.deepEqual(applyRadarEssenceGrowth(campaign, 10), []);
   const radar = { id: "dragon_radar", name: "龙珠雷达", sourceId: "pickup" };
   member.permanentEffects.push(radar);
-  assert.equal(applyRadarEssenceGrowth(campaign, 19).length, 0);
+  assert.equal(applyRadarEssenceGrowth(campaign, 19).length, 1);
   const rewards = applyRadarEssenceGrowth(campaign, 26);
   assert.equal(rewards.length, 2);
   assert.equal(radar.essenceProgress, 5);
@@ -34,7 +34,7 @@ test("dragon radar can draw all three rare drops with their stage-scaled settlem
   const expected = [GIANT_SPINAL_FLUID.id, GUN_DEVIL_FRAGMENT.id, "piggy_bank"];
   for (const [index, roll] of [0, .4, .8].entries()) {
     const member = createRunCharacterState(STARTING_CHARACTERS.find((entry) => entry.id === "naruto"), "shadow-clone-rush");
-    member.permanentEffects.push({ id: "dragon_radar", sourceId: `radar-${index}` });
+    member.permanentEffects.push({ id: "dragon_radar", sourceId: `radar-${index}`, initialRewardGranted: true });
     const campaign = { partyIds: ["naruto"], partyStates: { naruto: member }, runCharacterState: member,
       stageId: 3, essence: 20, random: () => roll };
     const reward = applyRadarEssenceGrowth(campaign, 20)[0];

@@ -29,8 +29,8 @@ function runShopPrice(item, category, campaign) {
   return item?.id === "hakari_book" && campaign?.hakariBookUnlocked ? 30 : shopPrice(item, category);
 }
 
-const VIP_RULES = Object.freeze({ vip_card: { multiplier: .8, purchases: 3, shops: 2 },
-  premium_vip_card: { multiplier: .6, purchases: 5, shops: 4 } });
+const VIP_RULES = Object.freeze({ vip_card: { multiplier: .7, purchases: 3, shops: 2 },
+  premium_vip_card: { multiplier: .5, purchases: 5, shops: 4 } });
 
 export function activateVipCard(campaign, itemId) {
   const rule = VIP_RULES[itemId];
@@ -58,6 +58,7 @@ function activeDiscount(campaign) {
   const ticket = campaign?.vipTrialTicket;
   if (ticket && !ticket.used && ticket.shopId === campaign?.activeShop?.nodeId) return { kind: "ticket", multiplier: .6 };
   const vip = campaign?.shopDiscount;
+  if (vip && VIP_RULES[vip.type]) vip.multiplier = VIP_RULES[vip.type].multiplier;
   return vip && !vip.expired ? { kind: "card", multiplier: vip.multiplier } : { kind: null, multiplier: 1 };
 }
 
