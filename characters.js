@@ -1,3 +1,4 @@
+import { MAHORAGA_ALLY } from "./ancientChallenges.js";
 import { GUN_DEVIL } from "./hiddenBoss.js";
 
 export const NORMAL_ENEMY_APPEARANCES = Object.freeze({
@@ -399,6 +400,7 @@ export const STARTING_CHARACTERS = [
 ];
 
 export const RECRUIT_CHARACTERS = [
+  MAHORAGA_ALLY,
   {
     ...GUN_DEVIL, id: "gun-devil-ally", name: "枪之恶魔", team: "ally", role: "正式队员",
     recruitOnly: true, row: "back", position: "back", hp: 3300, atk: 600, def: 140, spd: 220,

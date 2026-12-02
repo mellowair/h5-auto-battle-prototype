@@ -9,6 +9,11 @@ export function shouldHideFallenUnit(character, deathRound, currentRound) {
 }
 
 export const CHARACTER_VISUALS = Object.freeze({
+  ymir: { scale: 1.2, offsetX: 0, offsetY: 0, frameWidth: 96, frameHeight: 112 },
+  "founder-ymir": { scale: 1.15, offsetX: 0, offsetY: 0, frameWidth: 120, frameHeight: 116 },
+  "rumbling-titan": { scale: 1.25, offsetX: 0, offsetY: 0, frameWidth: 96, frameHeight: 112 },
+  sukuna: { scale: 1.25, offsetX: 0, offsetY: 0, frameWidth: 96, frameHeight: 112 },
+  mahoraga: { scale: 1.35, offsetX: 0, offsetY: 0, frameWidth: 112, frameHeight: 128 },
   gojo: { scale: 1.25, offsetX: 0, offsetY: 0, frameWidth: 96, frameHeight: 112 },
   "gun-devil": { scale: 1.7, offsetX: 0, offsetY: -16, frameWidth: 112, frameHeight: 128 },
   yoru: { scale: 1.55, offsetX: 0, offsetY: -14, frameWidth: 112, frameHeight: 128,

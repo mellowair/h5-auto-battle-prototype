@@ -2,7 +2,7 @@ import { ADVENTURE_EVENTS, CAMPAIGN_BATTLES, CHARACTER_DATA, DEIDARA_ANIMATIONS,
 import { evolvedBattlePresentation } from "./evolvedVisuals.js";
 import { fragmentCount, GUN_DEVIL, HIDDEN_BOSS_RULES } from "./hiddenBoss.js";
 import { STAGE_FOUR_BOSS, STAGE_FOUR_ENEMY_STATS, getStageFourUnit, pickStageFourUnits, stageFourBattle } from "./stageFour.js";
-import { MAX_PARTY_MEMBERS, recruitPartyMember as recruitPartyMemberInternal } from "./partyRecruitment.js";
+import { ownsPartyTreasure, partyCapacity, recruitPartyMember as recruitPartyMemberInternal } from "./partyRecruitment.js";
 import { activateVipCard, buyShopItem as buyShopItemInternal, essenceRewardForBattle, generateShopInventory, previewShopItem, registerShopEntry } from "./shop.js";
 import { GIANT_SPINAL_FLUID, GUN_DEVIL_FRAGMENT, SKILL_DATA, TREASURE_DATA } from "./skills.js";
 import { SHOP_RULES } from "./shopConfig.js";
@@ -19,6 +19,8 @@ import { ATTRIBUTE_UPGRADES } from "./skills.js";
 import { TRIAL_TASKS, TRIAL_RULES, createTrialState, startTrialTask, completeTrialTask, pickTrialEnemies, odinWeakestPointStat } from "./trial.js";
 import { evolveTrialParty, chooseEvolutionUpgrade, evolutionDisplayName } from "./evolution.js";
 export { chooseEvolutionUpgrade };
+
+import { ANCIENT_CHALLENGES, ANCIENT_UNITS, hiddenChallengeAvailable, reduceForTreasures, treasureCount } from "./ancientChallenges.js";
 
 const enemyTemplates = new Map(CHARACTER_DATA.filter((character) => character.team === "enemy").map((character) => [character.id, character]));
 const ROUTE_LENGTH = ROUTE_MAP_FINAL_STEP;
@@ -67,11 +69,48 @@ function applyVictoryTreasureGrowth(campaign) {
   campaign.playerHp = campaign.runCharacterState.currentHp;
 }
 
-export function applyRadarEssenceGrowth(campaign, amount) {
+function recordMoonlightRest(campaign) {
+  if (!ownsPartyTreasure(campaign, "moonlight_box")) return;
+  const box = campaign.moonlightBox ??= { rests: 0, copies: 0 };
+  box.rests += 1;
+  if (box.rests < 3) return;
+  box.rests = 0;
+  box.copies += 1;
+}
+
+function withTreasureCopies(action) {
+  return (campaign, ...args) => {
+    const box = campaign?.moonlightBox;
+    if (!box?.copies || !ownsPartyTreasure(campaign, "moonlight_box")) return action(campaign, ...args);
+    const before = new Set(Object.values(campaign.partyStates).flatMap((member) => member.permanentEffects ?? []));
+    const result = action(campaign, ...args);
+    if (!result) return result;
+    for (const member of Object.values(campaign.partyStates)) {
+      const acquired = member.permanentEffects.filter((effect) => !before.has(effect) && !effect.moonlightChecked);
+      for (const effect of acquired) {
+        if (!box.copies) break;
+        const item = TREASURE_DATA[effect.id] ?? [GIANT_SPINAL_FLUID, GUN_DEVIL_FRAGMENT].find((entry) => entry.id === effect.id);
+        if (!item || item.unique || item.rewardPool === false || effect.moonlightCopy) continue;
+        const sourceId = `moonlight:${effect.sourceId}:${effect.id}`;
+        const copy = grantEventTreasure(member, sourceId, effect.id, effect.stageId ?? campaign.stageId, "月光宝盒");
+        effect.moonlightChecked = true;
+        if (!copy) continue;
+        member.permanentEffects.at(-1).moonlightCopy = true;
+        if (["vip_card", "premium_vip_card"].includes(effect.id)) activateVipCard(campaign, effect.id);
+        box.copies -= 1;
+      }
+    }
+    campaign.playerMaxHp = campaign.runCharacterState.maxHp;
+    campaign.playerHp = campaign.runCharacterState.currentHp;
+    return result;
+  };
+}
+
+function applyRadarEssenceGrowthImpl(campaign, amount) {
   const gained = Math.max(0, Math.floor(amount ?? 0));
   const rewards = [];
   const rarePool = [...new Map([GIANT_SPINAL_FLUID, GUN_DEVIL_FRAGMENT,
-    ...Object.values(TREASURE_DATA).filter((item) => item.grade === "rare")]
+    ...Object.values(TREASURE_DATA).filter((item) => item.grade === "rare" && item.rewardPool !== false)]
     .map((item) => [item.id, item])).values()];
   if (!rarePool.length) return rewards;
   for (const id of campaign.partyIds ?? []) {
@@ -113,7 +152,7 @@ export function applyRadarEssenceGrowth(campaign, amount) {
 
 export function getDragonRadarOffer(campaign) { return campaign?.pendingRadarOffers?.[0] ?? null; }
 
-export function claimDragonRadarOffer(campaign, treasureId) {
+function claimDragonRadarOfferImpl(campaign, treasureId) {
   const offer = getDragonRadarOffer(campaign);
   if (!offer?.choices.includes(treasureId)) return false;
   const member = campaign.partyStates?.[offer.ownerId];
@@ -450,7 +489,7 @@ export function prepareBattle(campaign) {
   const agingBattle = battle.enemies.includes("aging-devil");
   const battleStartEffects = [];
   const routeStep = campaign.stageId >= 2 ? campaign.stageStep ?? battle.stageStep : battle.step;
-  const routeGrowth = battle.hiddenGuy || battle.hiddenBoss || battle.hiddenArima
+  const routeGrowth = battle.hiddenGuy || battle.hiddenBoss || battle.hiddenArima || battle.ancientChallenge
     ? { hp: 1, atk: 1, def: 1 } : getRouteEnemyGrowth(battle.type, routeStep, campaign.stageId);
   const moneyBuff = battle.enemies?.includes("gilgamesh") &&
     campaign.runCharacterState.eventResults?.[campaign.eventBattleSourceId]?.data?.moneyBuff;
@@ -494,8 +533,9 @@ export function prepareBattle(campaign) {
       ...template, name: evolutionDisplayName(id, state.evolution) ?? template.name,
       ...(state.evolution?.phase === 2 ? evolvedBattlePresentation(id) : {}),
       rosterOrder: index,
-      hp: suppressedMaxHp + medicineHpBonus, maxHp: suppressedMaxHp + medicineHpBonus, currentHp: battle.hiddenGuy || battle.hiddenBoss || battle.hiddenArima
-        ? suppressedMaxHp + medicineHpBonus : Math.min(state.currentHp, suppressedMaxHp) + medicineHpBonus,
+      hp: suppressedMaxHp + medicineHpBonus, maxHp: suppressedMaxHp + medicineHpBonus, currentHp: battle.hiddenGuy || battle.hiddenBoss || battle.hiddenArima || battle.ancientChallenge
+        ? suppressedMaxHp + medicineHpBonus : Math.max(id === "mahoraga-ally" ? Math.ceil((suppressedMaxHp + medicineHpBonus) * .5) : 0,
+          Math.min(state.currentHp, suppressedMaxHp) + medicineHpBonus),
       ...(id === "tang" ? { tangGrowth: Object.fromEntries(["maxHp", "atk", "def", "spd"].map((stat) =>
         [stat, Math.max(0, (stat === "atk" ? battlePanelAtk : state[stat]) - template.baseStats[stat])])) } : {}),
       atk: Math.floor(battlePanelAtk * (id === campaign.playerId ? campaign.nextAttackMultiplier : 1) * temporaryModifiers.atkMultiplier * shopModifiers.allStatsMultiplier) + shopModifiers.atk,
@@ -562,7 +602,7 @@ export function prepareBattle(campaign) {
     };
   }
   const enemies = battle.enemies.map((enemyId) => {
-    const template = enemyTemplates.get(enemyId) ?? ELITE_ENEMY_DATA.find((entry) => entry.id === enemyId) ??
+    const template = ANCIENT_UNITS[enemyId] ?? enemyTemplates.get(enemyId) ?? ELITE_ENEMY_DATA.find((entry) => entry.id === enemyId) ??
       (enemyId === GUN_DEVIL.id ? GUN_DEVIL : null) ??
       (enemyId === STAGE_TWO_BOSS_DATA.id ? STAGE_TWO_BOSS_DATA : null) ??
       (enemyId === STAGE_THREE_BOSS_DATA.id ? STAGE_THREE_BOSS_DATA : null) ??
@@ -587,7 +627,8 @@ export function prepareBattle(campaign) {
       ? { 2: 1, 3: 1.2, 4: 1.5 }[campaign.stageId] ?? 1
       : battle.hiddenBoss && enemyId === GUN_DEVIL.id
         ? { 2: 1, 3: 1, 4: 1.2 }[campaign.stageId] ?? 1 : 1;
-    const baseHp = baseStats.hp ?? baseStats.maxHp;
+    const fingerCount = enemyId === "sukuna" ? treasureCount(campaign, "sukuna_finger") : 0;
+    const baseHp = reduceForTreasures(baseStats.hp ?? baseStats.maxHp, fingerCount, 3, 1);
     const enemyGrowth = stageTwoNormal || stageThreeNormal || battle.type === "elite" ||
       battle.enemyGrowthExemptIds?.includes(enemyId) ? { hp: 1, atk: 1, def: 1 } : routeGrowth;
     const normalScale = campaign.stageId <= 2 && battle.type === "normal" ? EARLY_NORMAL_ENEMY_STAT_SCALE : 1;
@@ -639,6 +680,8 @@ export function prepareBattle(campaign) {
         ? { localTestYoruHp: 1 } : {}),
       nightGuyEligible: Boolean(battle.hiddenGuy && enemyId === "might-guy"),
       hiddenBossScale: hiddenScale,
+      ...(enemyId === GUN_DEVIL.id ? { challengeFragmentCount: fragmentCount(campaign) } : {}),
+      ...(enemyId === "ymir" ? { challengeFluidCount: treasureCount(campaign, "giant_spinal_fluid") } : {}),
       ...(mimic ? {
         mimicSourceId: mimic.id, animationTiming: mimic.animationTiming,
         asset: mimic.asset, animations: { ...mimic.animations, death: template.deathAnimation }, visualId: mimic.visualId ?? mimic.id,
@@ -667,7 +710,7 @@ export function prepareBattle(campaign) {
         skillAnimationMap: { "c4-garuda": "skill1" },
       } : {}),
       hp: mimic?.maxHp ?? maxHp, maxHp: mimic?.maxHp ?? maxHp, currentHp: mimic?.currentHp ?? maxHp,
-      atk: mimic?.atk ?? (baseStats.atk === 0 ? 0 : Math.max(1, Math.floor(Math.floor(baseStats.atk * enemyGrowth.atk) * normalScale * trialScale * hiddenScale))),
+      atk: mimic?.atk ?? (baseStats.atk === 0 ? 0 : Math.max(1, Math.floor(Math.floor(reduceForTreasures(baseStats.atk, fingerCount, 3) * enemyGrowth.atk) * normalScale * trialScale * hiddenScale))),
       def: mimic?.def ?? Math.max(1, Math.floor(Math.floor(baseStats.def * enemyGrowth.def) * normalScale * trialScale * hiddenScale)),
       spd: mimic?.spd ?? Math.max(1, Math.floor(baseStats.spd * normalScale * trialScale * hiddenScale)),
       ...(summonedGuard ? { summonPassive: { ...template.summonPassive, unit: summonedGuard } } : {}),
@@ -803,7 +846,7 @@ export function resolveSlotMachineChoice(campaign, choiceId) {
   return false;
 }
 
-export function claimFateReward(campaign, recipientId, treasureId = null) {
+function claimFateRewardImpl(campaign, recipientId, treasureId = null) {
   const offer = getFateReward(campaign);
   const member = campaign?.partyStates?.[recipientId];
   if (!offer || !member || !campaign.partyIds.includes(recipientId) ||
@@ -948,6 +991,12 @@ export function finishBattle(campaign, outcome, playerHp, battleEvents = [], fin
       state.currentHp = Math.max(0, Math.min(state.maxHp, hasStoneMask(state) ? Math.min(finalHp, restoredOdinHp) : restoredOdinHp));
     }
   }
+  const mahoraga = campaign.partyStates?.["mahoraga-ally"];
+  if (mahoraga && campaign.partyIds.includes("mahoraga-ally")) {
+    mahoraga.maxHp += 150;
+    mahoraga.permanentEffects.push({ id: "mahoraga_growth", name: "魔虚罗·战斗成长", maxHp: 150,
+      sourceId: campaign.currentBattle?.id, sourceLabel: "战斗结束", stageId: campaign.stageId });
+  }
   const completedRounds = battleEvents.findLast((event) => event?.type === "battle-end")?.round ?? 1;
   for (const id of campaign.partyIds) {
     const state = campaign.partyStates?.[id] ?? (id === campaign.playerId ? campaign.runCharacterState : null);
@@ -1031,9 +1080,11 @@ export function finishBattle(campaign, outcome, playerHp, battleEvents = [], fin
     campaign.status = "route";
     return { status: "route", next: outcome === "victory" ? "slot_machine_win" : "slot_machine_failed" };
   }
-  if (outcome !== "victory" && (campaign.currentBattle?.hiddenGuy || campaign.currentBattle?.hiddenBoss || campaign.currentBattle?.hiddenArima)) {
+  const ancientId = campaign.currentBattle?.ancientChallenge;
+  if (outcome !== "victory" && (campaign.currentBattle?.hiddenGuy || campaign.currentBattle?.hiddenBoss || campaign.currentBattle?.hiddenArima || ancientId)) {
     const challenge = campaign.currentBattle.hiddenGuy ? "迈特凯"
-      : campaign.currentBattle.hiddenArima ? "有马贵将" : "战争恶魔";
+      : campaign.currentBattle.hiddenArima ? "有马贵将" : ANCIENT_CHALLENGES[ancientId]?.name ?? "战争恶魔";
+    if (ancientId) campaign.ancientChallenges[ancientId].failed = true;
     if (campaign.currentBattle.hiddenGuy) campaign.guyChallenge.failed = true;
     if (campaign.currentBattle.hiddenBoss) campaign.hiddenBoss.failed = true;
     if (campaign.currentBattle.hiddenArima && campaign.eventBattleSourceId) {
@@ -1065,10 +1116,25 @@ export function finishBattle(campaign, outcome, playerHp, battleEvents = [], fin
     campaign.status = "settlement";
     return { status: "settlement", next: "defeat" };
   }
+  if (ancientId) {
+    applyVictoryTreasureGrowth(campaign);
+    applyAngelBreathBattleRecovery(campaign);
+    restoreChallengeHpSnapshot(campaign);
+    campaign.completedBattles += 1;
+    awardBattleEssence(campaign);
+    awardPiggyBankInterest(campaign, campaign.currentBattle);
+    grantSealedLimb(campaign, ancientId);
+    campaign.ancientChallenges[ancientId].resolved = true;
+    if (ancientId === "ymir") campaign.pendingGiantHomeReward = true;
+    campaign.settlementNext = "ancient_win";
+    campaign.status = "settlement";
+    return { status: "settlement", next: "ancient_win" };
+  }
   if (campaign.currentBattle?.hiddenGuy) {
     applyVictoryTreasureGrowth(campaign); applyAngelBreathBattleRecovery(campaign);
     restoreChallengeHpSnapshot(campaign);
     campaign.completedBattles += 1; campaign.playerHp = campaign.runCharacterState.currentHp;
+    awardBattleEssence(campaign);
     awardPiggyBankInterest(campaign, campaign.currentBattle);
     if (!campaign.guyChallenge.rewarded) campaign.pendingEightGatesReward = true;
     grantSealedLimb(campaign, "night_guy");
@@ -1160,7 +1226,7 @@ export function finishBattle(campaign, outcome, playerHp, battleEvents = [], fin
     const pool = STAGE_TWO_STAT_UPGRADES.map((upgrade) => upgrade.id);
     const choices = [];
     while (choices.length < 3) choices.push(pool.splice(Math.floor(random() * pool.length), 1)[0]);
-    const recipientIds = campaign.stageId === 4 && campaign.partyIds.length >= 3
+    const recipientIds = campaign.partyIds.length >= 4 || campaign.stageId === 4
       ? [...campaign.partyIds] : campaign.partyIds.slice(0, 2);
     campaign.stageTwoReward = { battleId: campaign.rewardBattleId, choices, recipientIds,
       assignments: [], phase: "stat" };
@@ -1199,13 +1265,29 @@ export function awardPiggyBankInterest(campaign, battle) {
 
 export function completeSettlement(campaign) {
   if (!campaign || campaign.status !== "settlement" || !campaign.settlementNext) return null;
-  if (campaign.pendingApocalypseReward || campaign.pendingEightGatesReward || campaign.pendingMakimaReward) return null;
+  if (campaign.pendingApocalypseReward || campaign.pendingEightGatesReward || campaign.pendingMakimaReward || campaign.pendingGiantHomeReward) return null;
   const next = campaign.settlementNext;
   campaign.settlementNext = null;
   if (next === "victory" && campaign.activeNode) {
     campaign.activeNode.status = "completed";
     campaign.history.push({ id: campaign.activeNode.id, step: campaign.step, stageId: campaign.stageId, type: campaign.activeNode.type, resolution: campaign.activeNode.resolution, status: "completed" });
     campaign.activeNode = null;
+  }
+  if (next === "ancient_win") {
+    const battle = campaign.currentBattle;
+    campaign.currentBattle = null;
+    const resumeStatus = campaign.activeNode?.type === "campfire" ? "event" : "route";
+    if (battle?.ancientChallenge === "sukuna" && !campaign.partyIds.includes("mahoraga-ally")) {
+      if (campaign.partyIds.length >= partyCapacity(campaign)) {
+        campaign.pendingRecruitment = { characterId: "mahoraga-ally", sourceId: battle.id, resumeStatus };
+        campaign.status = "party_replacement";
+        return campaign.status;
+      }
+      recruitPartyMember(campaign, "mahoraga-ally", battle.id);
+    }
+    campaign.status = resumeStatus;
+    if (resumeStatus === "route") generateRouteOptions(campaign);
+    return campaign.status;
   }
   if (next === "guy_win") {
     campaign.guyChallenge.resolved = true; campaign.currentBattle = null;
@@ -1222,7 +1304,7 @@ export function completeSettlement(campaign) {
       if (campaign.status === "route") generateRouteOptions(campaign);
       return campaign.status;
     }
-    if (campaign.partyIds.length >= MAX_PARTY_MEMBERS) {
+    if (campaign.partyIds.length >= partyCapacity(campaign)) {
       campaign.pendingRecruitment = { characterId: "gun-devil-ally", sourceId,
         resumeStatus: campaign.devBattleOnly ? "victory" : campaign.activeNode?.type === "campfire" ? "event" : "route" };
       campaign.currentBattle = null;
@@ -1375,7 +1457,7 @@ export function eliteDropId(campaign) {
   return null;
 }
 
-export function claimCampaignEliteDrop(campaign, recipientId) {
+function claimCampaignEliteDropImpl(campaign, recipientId) {
   const dropId = eliteDropId(campaign);
   if (!dropId || campaign?.status !== "reward" || campaign.rewardPhase !== "elite_drop" ||
     !campaign.partyIds.includes(recipientId) || campaign.eventBattleSourceId) return false;
@@ -1463,7 +1545,7 @@ export function getCampaignTreasureOffer(campaign) {
   return { sourceId, ...record.data.treasureOffer };
 }
 
-export function claimCampaignTreasure(campaign, treasureId, recipientId) {
+function claimCampaignTreasureImpl(campaign, treasureId, recipientId) {
   const offer = getCampaignTreasureOffer(campaign);
   if (!offer || !campaign.partyIds.includes(recipientId) ||
     (campaign.status === "reward" && campaign.rewardPhase !== "treasure") ||
@@ -1498,7 +1580,7 @@ export function advanceEventEpilogue(campaign) {
   return true;
 }
 
-export function claimCampaignSpecialReward(campaign, recipientId) {
+function claimCampaignSpecialRewardImpl(campaign, recipientId) {
   const record = campaign?.eventBattleSourceId && campaign.runCharacterState?.eventResults?.[campaign.eventBattleSourceId];
   if (campaign?.status !== "reward" || campaign.rewardPhase !== "special_recipient" ||
     !record?.data.specialRewardId || record.data.specialRewardClaimed || !campaign.partyIds.includes(recipientId)) return false;
@@ -1510,7 +1592,7 @@ export function claimCampaignSpecialReward(campaign, recipientId) {
   return reward;
 }
 
-export function claimCampaignQuinque(campaign, recipientId, rewardId) {
+function claimCampaignQuinqueImpl(campaign, recipientId, rewardId) {
   const record = campaign?.eventBattleSourceId && campaign.runCharacterState?.eventResults?.[campaign.eventBattleSourceId];
   if (campaign?.status !== "reward" || campaign.rewardPhase !== "quinque" ||
     record?.eventId !== "anteiku_3" || !record.data.quinquePending || record.data.quinqueClaimed ||
@@ -1523,7 +1605,7 @@ export function claimCampaignQuinque(campaign, recipientId, rewardId) {
   return reward;
 }
 
-export function claimStageTwoGiantRecipient(campaign, characterId) {
+function claimStageTwoGiantRecipientImpl(campaign, characterId) {
   if (campaign?.stageId < 2 || campaign.status !== "reward" || campaign.rewardPhase !== "giant_recipient" ||
     !campaign.partyIds.includes(characterId) || !campaign.eventBattleSourceId) return false;
   const record = campaign.runCharacterState.eventResults[campaign.eventBattleSourceId];
@@ -1606,7 +1688,7 @@ export function claimStageTwoEliteSkip(campaign, characterId = campaign?.partyId
   return { phase: "complete", status };
 }
 
-export function claimCampaignReward(campaign, choiceId, extraChoiceId = null, skillId = null) {
+function claimCampaignRewardImpl(campaign, choiceId, extraChoiceId = null, skillId = null) {
   if (!campaign || campaign.status !== "reward" || !campaign.runCharacterState || !campaign.rewardBattleId) return false;
   const offer = getCampaignRewardOffer(campaign);
   if (!offer) return false;
@@ -1689,6 +1771,7 @@ export function chooseRoute(campaign, nodeId) {
           { hakariBookUnlocked: Boolean(campaign.hakariBookUnlocked),
             sealedHeadUnlocked: Boolean(campaign.sealedCard),
             sealedHeadOwned: Boolean(campaign.sealedCard?.headOwnerId),
+            ownedUniqueIds: Object.values(TREASURE_DATA).filter((item) => item.unique && ownsPartyTreasure(campaign, item.id)).map((item) => item.id),
             mysteryCardOwned: Boolean(campaign.sealedCard),
             prisonRealmGuaranteed: campaign.essence >= 130 && !campaign.partyIds.includes("gojo"),
             prisonRealmUnavailable: campaign.partyIds.includes("gojo") }), purchases: [] };
@@ -1785,14 +1868,17 @@ export function resolveRouteEvent(campaign) {
   return result ? { event: record, result: record.result, playerHp: campaign.playerHp } : null;
 }
 
-export function resolveCampaignEvent(campaign, choiceId = null, skillId = null) {
+function resolveCampaignEventImpl(campaign, choiceId = null, skillId = null) {
   if (!campaign || campaign.status !== "event" || campaign.eventResolved || !campaign.activeNode) return false;
   campaign.lastRadarRewards = [];
   let result;
   if (campaign.activeEventType === "campfire") {
     result = resolveCampfire(campaign.runCharacterState, campaign.activeNode.id, choiceId, skillId);
+    if (result && choiceId === "rest") recordMoonlightRest(campaign);
   } else {
     const record = campaign.runCharacterState.eventResults[campaign.activeNode.id];
+    if (record?.eventId === "old_scroll_2" && choiceId?.startsWith("scroll_recipient|")) return false;
+    if (record?.eventId === "old_scroll_2" && choiceId === "scroll_mountain" && ownsPartyTreasure(campaign, "moonlight_box")) return false;
     if (record?.eventId === "scroll" && choiceId === "scroll_follow" && record.status === "pending" && record.data.scrollPhase === "intro") {
       record.data.scrollPhase = campaign.partyIds.length > 1 ? "recipient" : "skill";
       campaign.pendingEvent = record;
@@ -1814,13 +1900,7 @@ export function resolveCampaignEvent(campaign, choiceId = null, skillId = null) 
       if (record.eventId === "scroll") return { ...record, result: { continued: true } };
       choiceId = "scroll_mountain";
     }
-    if (record?.eventId === "old_scroll_2" && choiceId === "scroll_mountain" && !record.data.recipientId) {
-      record.data.awaitingRecipient = true;
-      campaign.pendingEvent = record;
-      return { ...record, result: { continued: true } };
-    }
     if (campaign.stageId >= 2 && record?.eventId === "scroll" && choiceId !== "scroll_leave" && !record.data.recipientId) return false;
-    if (record?.eventId === "old_scroll_2" && choiceId === "scroll_mountain" && !record.data.recipientId) return false;
     const gambleRecipientId = record?.type === "gamble" && choiceId?.startsWith("gamble_recipient|")
       ? choiceId.split("|")[1] : record?.type === "gamble" ? record.data.recipientId : null;
     if (gambleRecipientId && !campaign.partyIds.includes(gambleRecipientId)) return false;
@@ -1844,8 +1924,8 @@ export function resolveCampaignEvent(campaign, choiceId = null, skillId = null) 
   campaign.playerHp = campaign.runCharacterState.currentHp;
   campaign.playerMaxHp = campaign.runCharacterState.maxHp;
   const eventRecord = campaign.runCharacterState.eventResults[campaign.activeNode.id];
-  if (eventRecord?.status === "completed" && ["found_money", "devil_bargain"].includes(eventRecord.eventId)) {
-    const amount = result.result?.essenceGain ?? 0;
+  if (eventRecord && result.result?.essenceGain > 0) {
+    const amount = result.result.essenceGain;
     campaign.essence = (campaign.essence ?? 0) + amount;
     campaign.lastRadarRewards = [];
     applyRadarEssenceGrowth(campaign, amount);
@@ -1873,6 +1953,36 @@ export function finishGuyIntro(campaign) {
   campaign.guyChallenge.introSeen = true;
   campaign.guyChallenge.unlocked = true;
   campaign.status = "route";
+  return true;
+}
+
+export function canStartAncientChallenge(campaign, id) {
+  return Boolean(campaign?.status === "event" && campaign.activeEventType === "campfire" &&
+    campaign.activeNode?.type === "campfire" && !campaign.activeNode.hiddenChallengeUsed && !campaign.eventResolved &&
+    hiddenChallengeAvailable(campaign, id));
+}
+
+export function beginAncientChallenge(campaign, id) {
+  if (!canStartAncientChallenge(campaign, id)) return false;
+  const rule = ANCIENT_CHALLENGES[id];
+  campaign.activeNode.hiddenChallengeUsed = true;
+  (campaign.ancientChallenges ??= {})[id] = { attempted: true };
+  campaign.challengeHpSnapshot = Object.fromEntries(campaign.partyIds.map((memberId) => [memberId, campaign.partyStates[memberId].currentHp]));
+  campaign.currentBattle = { id: `ancient:${id}:${campaign.routeMap.seed}`, type: "boss", ancientChallenge: id,
+    number: ++campaign.battleNumber, title: rule.name, enemies: [id], enemyGrowthExemptIds: [id] };
+  campaign.combatLaunched = false;
+  campaign.status = "combat";
+  return true;
+}
+
+export function claimGiantHomeReward(campaign, recipientId) {
+  if (!campaign?.pendingGiantHomeReward || campaign.status !== "settlement" || !campaign.partyIds.includes(recipientId)) return false;
+  const member = campaign.partyStates[recipientId];
+  member.extraPassiveSkillIds ??= [];
+  if (member.extraPassiveSkillIds.includes("giant-home")) return false;
+  member.extraPassiveSkillIds.push("giant-home");
+  member.skillHistory.push({ skillId: "giant-home", level: 1, kind: "learn", sourceId: campaign.currentBattle.id });
+  campaign.pendingGiantHomeReward = false;
   return true;
 }
 
@@ -1923,7 +2033,7 @@ export function getMakimaRewardOffer(campaign) {
   if (offer.phase === "treasure") {
     if (!offer.treasureChoices) {
       const pool = [GIANT_SPINAL_FLUID, GUN_DEVIL_FRAGMENT,
-        ...Object.values(TREASURE_DATA).filter((item) => item.grade === "rare")];
+        ...Object.values(TREASURE_DATA).filter((item) => item.grade === "rare" && item.rewardPool !== false)];
       const choiceCount = Math.min(3, pool.length);
       offer.treasureChoices = [];
       while (offer.treasureChoices.length < choiceCount) {
@@ -1963,7 +2073,7 @@ export function claimMakimaSkillReward(campaign, recipientId, skillId) {
   return result;
 }
 
-export function claimMakimaTreasureReward(campaign, recipientId, treasureId) {
+function claimMakimaTreasureRewardImpl(campaign, recipientId, treasureId) {
   const offer = getMakimaRewardOffer(campaign);
   if (offer?.phase !== "treasure" || !campaign.partyIds.includes(recipientId) || !offer.choices.includes(treasureId)) return false;
   const sourceId = `makima:${campaign.currentBattle.id}:treasure:${offer.number}`;
@@ -2057,7 +2167,8 @@ export function getActiveCampfireOptions(campaign) {
 }
 
 export function getStageTwoCampfireOptions(campaign) {
-  if (campaign?.stageId < 2 || campaign.status !== "event" || campaign.activeEventType !== "campfire") return null;
+  if (campaign?.status !== "event" || campaign.activeEventType !== "campfire" ||
+      (campaign.stageId < 2 && campaign.partyIds.length < 2)) return null;
   return campaign.partyIds.map((id) => ({ characterId: id, ...{ options: getCampfireOptions(campaign.partyStates[id]) } }));
 }
 
@@ -2100,7 +2211,7 @@ export function upgradeApocalypseAtCampfire(campaign) {
 }
 
 export function resolveStageTwoCampfire(campaign, choiceId, skillChoices = {}) {
-  if (campaign?.stageId < 2 || campaign.status !== "event" || campaign.activeEventType !== "campfire" || campaign.eventResolved) return false;
+  if (campaign?.status !== "event" || campaign.activeEventType !== "campfire" || campaign.eventResolved) return false;
   const sourceId = campaign.activeNode?.id;
   const members = getStageTwoCampfireOptions(campaign);
   if (!sourceId || !members || !["rest", "skill_upgrade"].includes(choiceId)) return false;
@@ -2122,6 +2233,7 @@ export function resolveStageTwoCampfire(campaign, choiceId, skillChoices = {}) {
     results.push({ characterId, result });
   }
   if (choiceId === "rest") {
+    recordMoonlightRest(campaign);
     const coffeeMaxHpGain = campaign.partyIds.reduce((total, id) => total +
       campaign.partyStates[id].permanentEffects.filter((effect) => effect.id === "drip_coffee").length * 150, 0);
     for (const { characterId, result } of results) {
@@ -2213,7 +2325,7 @@ export function leaveShop(campaign) {
   return completeActiveNode(campaign);
 }
 
-export function buyShopItem(campaign, index, recipientId, replaceId) {
+function buyShopItemImpl(campaign, index, recipientId, replaceId) {
   const result = buyShopItemInternal(campaign, index, recipientId, replaceId);
   if (result) applyRadarEssenceGrowth(campaign, 0);
   return result;
@@ -2332,11 +2444,11 @@ export function advanceStageTransition(campaign, choiceId = null) {
       if (flow.partnerStatRemaining <= 0) flow.phase = "partner_upgrade";
     } else {
       flow.statRemaining -= 1;
-      if (flow.statRemaining <= 0) flow.phase = "recruit";
+      if (flow.statRemaining <= 0) flow.phase = campaign.partyIds.length >= partyCapacity(campaign) ? "interlude" : "recruit";
     }
   } else if (phase === "recruit") {
     const options = getStageTransitionChoices(campaign).candidateIds;
-    if (!options.includes(choiceId) || campaign.partyIds.includes(choiceId)) return false;
+    if (!options.includes(choiceId) || campaign.partyIds.includes(choiceId) || campaign.partyIds.length >= partyCapacity(campaign)) return false;
     const template = STARTING_CHARACTERS.find((character) => character.id === choiceId);
     if (!template) return false;
     flow.partnerId = choiceId;
@@ -2361,7 +2473,7 @@ export function advanceStageTransition(campaign, choiceId = null) {
 
 export function beginStageTwo(campaign) {
   if (campaign?.status !== "stage_transition" || campaign.stageTransition?.phase !== "interlude" ||
-    campaign.partyIds.length !== 2) return false;
+    campaign.partyIds.length < 2) return false;
   restorePartyHealthForStage(campaign, 2);
   campaign.stageId = 2;
   campaign.stage2AdventureCount = 0;
@@ -2379,7 +2491,7 @@ export function beginStageTwo(campaign) {
 
 export function beginStageThree(campaign) {
   if (campaign?.status !== "stage_transition" || campaign.stageTransition?.phase !== "stage2_interlude" ||
-      campaign.stageId !== 2 || campaign.partyIds.length !== 2) return false;
+      campaign.stageId !== 2 || campaign.partyIds.length < 2) return false;
   restorePartyHealthForStage(campaign, 3);
   campaign.stageId = 3;
   campaign.stage3AdventureCount = 0;
@@ -2632,3 +2744,16 @@ export function finishTrialResult(campaign) {
 export function restartCampaign(random = Math.random) { return createCampaign(random); }
 
 export const CAMPAIGN_ROUTE_LENGTH = ROUTE_LENGTH;
+
+export const applyRadarEssenceGrowth = withTreasureCopies(applyRadarEssenceGrowthImpl);
+export const claimDragonRadarOffer = withTreasureCopies(claimDragonRadarOfferImpl);
+export const claimFateReward = withTreasureCopies(claimFateRewardImpl);
+export const claimCampaignEliteDrop = withTreasureCopies(claimCampaignEliteDropImpl);
+export const claimCampaignTreasure = withTreasureCopies(claimCampaignTreasureImpl);
+export const claimCampaignSpecialReward = withTreasureCopies(claimCampaignSpecialRewardImpl);
+export const claimCampaignQuinque = withTreasureCopies(claimCampaignQuinqueImpl);
+export const claimStageTwoGiantRecipient = withTreasureCopies(claimStageTwoGiantRecipientImpl);
+export const claimCampaignReward = withTreasureCopies(claimCampaignRewardImpl);
+export const resolveCampaignEvent = withTreasureCopies(resolveCampaignEventImpl);
+export const claimMakimaTreasureReward = withTreasureCopies(claimMakimaTreasureRewardImpl);
+export const buyShopItem = withTreasureCopies(buyShopItemImpl);

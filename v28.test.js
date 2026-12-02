@@ -38,7 +38,7 @@ test("bleed batches expire independently and heal their living source", () => {
     fighter("foe", "enemy", { hp: 5000, atk: 1, spd: 1 })], () => .99, { playerId: "hero" });
   const dots = result.events.filter((event) => event.type === "trial-dot" && event.name === "流血" && event.targetId === "foe");
   assert.deepEqual(dots.slice(0, 7).map((event) => event.stacks), [1, 2, 3, 4, 5, 5, 5]);
-  assert.ok(dots.some((event) => event.bleedHeals?.some((heal) => heal.sourceId === "hero" && heal.healed > 0)));
+  assert.equal(dots[0].bleedHeals.find((heal) => heal.sourceId === "hero")?.healed, Math.floor(dots[0].damage * .4));
   const burst = initializeBattle([fighter("hero", "ally", { atk: 20, oniHammer: true }),
     fighter("foe", "enemy", { hp: 100000 })]);
   burst.round = 1;
@@ -47,10 +47,11 @@ test("bleed batches expire independently and heal their living source", () => {
   const shared = simulateBattle([
     fighter("first", "ally", { hp: 5000, currentHp: 4000, atk: 1, oniHammer: true, spd: 20 }),
     fighter("second", "ally", { hp: 5000, currentHp: 4000, atk: 1, oniHammer: true, spd: 15 }),
-    fighter("foe", "enemy", { hp: 10000, atk: 1, spd: 1 }),
+    fighter("foe", "enemy", { hp: 10000, currentHp: 17, atk: 1, spd: 1 }),
   ], () => .99, { playerId: "first" });
   const firstTick = shared.events.find((event) => event.type === "trial-dot" && event.name === "流血" && event.targetId === "foe");
-  assert.deepEqual(firstTick.bleedHeals.map((entry) => entry.sourceId).sort(), ["first", "second"]);
+  assert.equal(firstTick.damage, 15);
+  assert.deepEqual(firstTick.bleedHeals.map(({ sourceId, healed }) => [sourceId, healed]), [["first", 2], ["second", 2]]);
 });
 
 test("slot event is recorded on entry and Hakari book has its new two prices", () => {

@@ -188,6 +188,8 @@ export function grantEventTreasure(member, sourceId, treasureId, stageId, source
   if (treasureId === GIANT_SPINAL_FLUID.id) result = grantGiantSpinalFluid(member, sourceId, stageId);
   else if (treasureId === GUN_DEVIL_FRAGMENT.id) result = grantGunDevilFragment(member, sourceId, stageId);
   else if (treasureId === "sukuna_finger") result = grantEliteSukunaFinger(member, sourceId, stageId);
+  else if (["quinque_guard", "quinque_crit"].includes(treasureId)) result = grantQuinque(member, sourceId, treasureId);
+  else if (treasureId === "drip_coffee") result = grantAdventureSpecialReward(member, sourceId, treasureId);
   else if (TREASURE_DATA[treasureId]?.grade === "rare") {
     const treasure = TREASURE_DATA[treasureId];
     if (!recordAction(member, makeActionKey("rare-treasure", sourceId))) return false;
@@ -965,23 +967,22 @@ export function resolveAdventureEvent(runState, sourceId, choiceId = null, rando
     } else if (choiceId === "sea_home") result = { maxHpGainFraction: .10 };
     else return false;
     if (choiceId === "sea_home") applySharedEventEffect(runState, sourceId, result);
+    const fluid = grantEventTreasure(recipientState, `${sourceId}:fluid`, GIANT_SPINAL_FLUID.id, stageId, "海的那边（2）");
+    result.treasure = fluid?.name;
+    result.essenceGain = choiceId === "sea_stay" ? 5 : 10;
     series.sea.chapter2Completed = true;
     series.sea.lastChoice = choiceId;
   } else if (record.eventId === "old_scroll_2") {
     if (choiceId === "scroll_mountain") {
-      if (!record.data.recipientId || recipientState.characterId !== record.data.recipientId) return false;
-      const levelSum = recipientState.learnedActiveSkills.reduce((sum, id) => sum + (recipientState.skillLevels[id] ?? 0), 0);
-      const spdGain = levelSum * 10;
-      recipientState.spd += spdGain;
-      result = { recipientId: recipientState.characterId, spdGain, levelSum };
-      series.scroll.chapter2Completed = true;
-    } else if (choiceId === "scroll_not_yet") {
-      series.scroll.blockedStageId = stageId;
-      result = { skipped: true };
-    } else if (choiceId === "scroll_never") {
-      series.scroll.permanentExcluded = true;
-      result = { skipped: true };
-    } else return false;
+      const members = [runState, ...partyStates];
+      const owned = members.some((member) => member.permanentEffects?.some((effect) => effect.id === "moonlight_box"));
+      if (owned) return false;
+      const treasure = grantEventTreasure(runState, sourceId, "moonlight_box", stageId, "老头的卷轴");
+      if (!treasure) return false;
+      result = { treasureId: treasure.id, treasure: treasure.name, recipientId: runState.characterId };
+    } else if (choiceId === "scroll_not_yet") result = { skipped: true, essenceGain: 15 };
+    else return false;
+    series.scroll.chapter2Completed = true;
     series.scroll.lastChoice = choiceId;
   } else if (record.eventId === "anteiku_3") {
     if (choiceId === "anteiku_arima") {
@@ -1107,6 +1108,15 @@ export function resolveAdventureEvent(runState, sourceId, choiceId = null, rando
       attackGain, atk: runState.atk, critRateGain: runState.critRate - previousCritRate, critRate: runState.critRate };
   } else return false;
   if (!result) return false;
+  if (record.eventId === "fall_rock") result.essenceGain = [2, 5, 10][record.data.stage - 1];
+  if (record.eventId === "big_rock" || record.eventId === "giant_rock_2")
+    result.essenceGain = ["rock_move", "rock_fight"].includes(choiceId) ? 5 : 2;
+  if (record.eventId === "scroll") result.essenceGain = choiceId === "scroll_leave" ? 5 : 3;
+  if (record.eventId === "sea_beyond") {
+    if (["sea_pass", "sea_finish"].includes(choiceId)) result.essenceGain = 2;
+    else if ((choiceId === "sea_begin" && record.data.phase === "choices") ||
+      choiceId?.startsWith("sea_recipient|") || choiceId === "sea_sacrifice") result.essenceGain = 5;
+  }
   if (["sea_beyond_2", "old_scroll_2", "coffee_shop", "anteiku_2", "anteiku_3", "big_rock", "giant_rock_2"].includes(record.eventId))
     record.data.choiceId = choiceId;
   if (!keepPending) record.status = "completed";

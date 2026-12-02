@@ -1,8 +1,10 @@
+import { ANCIENT_CHALLENGES, ANCIENT_UNITS } from "./ancientChallenges.js";
+import { beginAncientChallenge, canStartAncientChallenge, claimGiantHomeReward } from "./campaign.js";
 import { ANIMATION_TIMING, CHARACTER_DATA, COMBAT_RULES, PLAYABLE_CHARACTERS, STAGE_TWO_NORMAL_PASSIVES, STAGE_THREE_NORMAL_PASSIVES, STARTING_CHARACTERS } from "./characters.js";
 import { beginHiddenBossChallenge, deferHiddenBossChallenge, queueHiddenBossIntro, resumeHiddenBossAtCampfire,
   beginArimaCampfireChallenge, canChallengeArimaAtCampfire, ownedTreasureCount } from "./campaign.js";
 import { beginStageFour, finishPartyReplacement, resolveSlotMachineChoice } from "./campaign.js";
-import { MAX_PARTY_MEMBERS, migrateLegacyParty } from "./partyRecruitment.js";
+import { ownsPartyTreasure, partyCapacity, migrateLegacyParty } from "./partyRecruitment.js";
 import { HIDDEN_BOSS_RULES, GUN_DEVIL, hiddenBossShotLayout, SPINAL_SWORD_BY_PARTNER, YORU } from "./hiddenBoss.js";
 import { beginGuyCampfireChallenge, canChallengeGuyAtCampfire, claimEightGatesReward, finishGuyIntro, getMakimaRewardOffer, claimMakimaSkillReward, claimMakimaTreasureReward, claimMakimaStatReward, claimMakimaPassiveReward, advanceEventEpilogue, advanceStageTransition, beginJourney, beginStageTwo, beginStageThree, buyShopItem, chooseEvolutionUpgrade, chooseRoute, chooseTrialNode, chooseStartingSkill, claimApocalypseReward, claimCampaignEliteDrop, claimCampaignReward, claimCampaignSpecialReward, claimCampaignQuinque, claimCampaignTreasure, claimDragonRadarOffer, claimFateReward, claimStageTwoEliteSkill, claimStageTwoEliteSkip, claimStageTwoGiantRecipient, claimStageTwoStatReward, completeLocation, completeSettlement, createCampaign, eliteDropId, enterTrialMap, finishBattle, finishTrialResult, getActiveCampfireOptions, getApocalypseUpgradeOffer, getCampaignRewardOffer, getCampaignTreasureOffer, getDragonRadarOffer, getFateReward, getRouteMap, getRouteOptions, getShopRouteOptions, getStageTransitionChoices, getStageTwoCampfireOptions, leaveShop, prepareBattle, previewShopItem, resolveCampaignEvent, resolveStageTwoCampfire, resolveTrialOffer, resolveTrialWill, selectStartingCharacter, startCampaign, startCampaignEventBattle, STAGE_TWO_STAT_UPGRADES, upgradeApocalypseAtCampfire } from "./campaign.js";
 import { getCritChance, getDodgeChance, getSkillDodgeChance, initializeBattle, simulateBattle } from "./battle.js";
@@ -15,7 +17,7 @@ import { createMusicController, musicTracks } from "./music.js";
 import { createEntranceCompletion, ENEMY_ENTRANCE_DURATION_MS, getEnemyEntrance } from "./enemyEntrance.js";
 import { TANG_SUMMON_WEIGHTS } from "./tangSummons.js";
 import { TRIAL_TASKS } from "./trial.js";
-import { refreshShopPrices } from "./shop.js";
+import { expireUnownedVipCard, getVipCards, refreshShopPrices } from "./shop.js";
 import { rewardedAd } from "./tapAds.js";
 import { createLeaderboardClient, leaderboardScores, recordBossLeaderboardScore } from "./leaderboards.js";
 import { claimAdEssence } from "./campaign.js";
@@ -411,7 +413,12 @@ function displayUpgrade(upgradeId) {
 function describeEventResult(result) {
   result = result?.result ?? result;
   if (!result) return "事件已完成。";
-  if (Number.isFinite(result.essenceGain)) return `${result.hpLoss ? `主角当前 HP -${result.hpLoss}，剩余 ${result.currentHp}/${result.maxHp}；` : ""}${result.essenceGain ? `精华 +${result.essenceGain}，当前精华 ×${campaign.essence}。` : "你选择离开。"}`;
+  if (Number.isFinite(result.essenceGain)) {
+    const { essenceGain, ...original } = result;
+    const detail = describeEventResult(original);
+    return [detail === "事件已完成。" ? "" : detail,
+      essenceGain ? `精华 +${essenceGain}，当前精华 ×${campaign.essence}。` : ""].filter(Boolean).join(" ");
+  }
   if (result.gambleFinished) return `已完成 ${result.rounds.length} 轮，成功 ${result.successCount} 次。${result.treasures?.length ? `额外获得：${result.treasures.map((item) => `${item.name}（${item.description}）`).join("、")}。` : "没有额外宝物。"}`;
   if (result.escape === "success") return `逃跑成功！本局速度 -10，当前 SPD ${result.currentSpd}。`;
   if (result.escape === "failed") return "逃跑失败！戴娜挡住了去路。确认后开始战斗。";
@@ -626,6 +633,32 @@ function launchTrialProjectile(attackerEl, targetEl, asset, durationMs) {
   return projectile;
 }
 
+function launchAncientSlash(sourceEl, targetEl, asset, durationMs) {
+  const arena = document.querySelector(".arena");
+  const source = sourceEl?.querySelector(".sprite-visual")?.getBoundingClientRect();
+  const target = targetEl?.querySelector(".sprite-visual")?.getBoundingClientRect();
+  if (!arena || !source || !target || !asset) return;
+  const bounds = arena.getBoundingClientRect();
+  const endX = target.left + target.width / 2;
+  const endY = target.top + target.height * .45;
+  const movingLeft = endX < source.left + source.width / 2;
+  const startX = source.left + source.width * (movingLeft ? .12 : .88);
+  const startY = source.top + source.height * .5;
+  const projectile = document.createElement("img");
+  projectile.className = "ancient-slash-projectile";
+  projectile.src = asset;
+  projectile.alt = "";
+  projectile.style.left = `${startX - bounds.left}px`;
+  projectile.style.top = `${startY - bounds.top}px`;
+  projectile.style.setProperty("--slash-facing", movingLeft ? "-1" : "1");
+  arena.append(projectile);
+  const flight = projectile.animate([
+    { translate: "-50% -50%", opacity: .85 },
+    { translate: `calc(-50% + ${endX - startX}px) calc(-50% + ${endY - startY}px)`, opacity: 1 },
+  ], { duration: durationMs, easing: "ease-in", fill: "forwards" });
+  flight.finished.then(() => projectile.remove(), () => projectile.remove());
+}
+
 function launchGunAllyProjectile(attackerEl, targetEl, asset, durationMs) {
   const arena = document.querySelector(".arena");
   const source = attackerEl?.querySelector(".sprite-visual")?.getBoundingClientRect();
@@ -770,6 +803,57 @@ function startGilgameshVisual(fighter, actor, timeline) {
     arena.append(beam);
   }, timeline.chargeMs + timeline.launchMs);
   scheduleBorosVisual(() => arena.querySelectorAll(".gilgamesh-visual").forEach((node) => node.remove()), timeline.totalMs);
+}
+
+function setSukunaDomainAmbience(active) {
+  const arena = $(".arena");
+  const current = arena.querySelector(".sukuna-domain-ambience");
+  if (!active) { current?.remove(); return; }
+  if (current) return;
+  const layer = document.createElement("div");
+  layer.className = "sukuna-domain-ambience";
+  layer.setAttribute("aria-hidden", "true");
+  const burst = document.createElement("img");
+  burst.src = ANCIENT_CHALLENGES.sukuna.domainImpact;
+  burst.alt = "";
+  layer.append(burst, burst.cloneNode());
+  arena.append(layer);
+}
+
+function shakeRumblingArena() {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const arena = $(".arena");
+  arena.getAnimations().find((animation) => animation.id === "rumbling-shake")?.cancel();
+  const shake = arena.animate([
+    { translate: "0 0" },
+    { translate: "-5px 4px" },
+    { translate: "5px -3px" },
+    { translate: "-4px 3px" },
+    { translate: "3px -2px" },
+    { translate: "-2px 1px" },
+    { translate: "0 0" },
+  ], Math.max(185, playbackDelay(330)));
+  shake.id = "rumbling-shake";
+}
+
+function showSukunaDomainImpact(targetEl, duration) {
+  const arena = targetEl.closest(".arena");
+  if (!arena) return;
+  const bounds = arena.getBoundingClientRect();
+  const target = (targetEl.querySelector(".sprite-visual") ?? targetEl).getBoundingClientRect();
+  const effect = document.createElement("img");
+  effect.className = "sukuna-domain-impact";
+  effect.src = ANCIENT_CHALLENGES.sukuna.domainImpact;
+  effect.alt = "";
+  effect.style.left = `${target.left - bounds.left + target.width / 2}px`;
+  effect.style.top = `${target.top - bounds.top + target.height * .53}px`;
+  arena.append(effect);
+  const animation = effect.animate([
+    { opacity: 1, scale: .8 },
+    { opacity: 1, scale: 1, offset: .45 },
+    { opacity: 0, scale: 1.18 },
+  ], { duration, easing: "ease-out" });
+  animation.onfinish = () => effect.remove();
 }
 
 function scheduleBorosVisual(callback, delay) {
@@ -942,6 +1026,10 @@ function startRunCycle(fighter, character, frameDuration, durationScale = 1) {
 
 function startIdleCycle(fighter, character) {
   if (!fighter || !character?.alive || character.currentHp <= 0) return;
+  if (fighter.classList.contains("is-founder-grabbing")) {
+    showFighterFrame(fighter, character, "grab", "cast");
+    return;
+  }
   if (character.id === "darkness-devil" && character.darknessVanish) {
     showFighterFrame(fighter, character, "vanish", "hold");
     return;
@@ -1026,6 +1114,7 @@ function mountFighter(character) {
   if (character.controlledByMakima) fighter.dataset.controlledByMakima = "true";
   else delete fighter.dataset.controlledByMakima;
   fighter.dataset.row = character.row;
+  fighter.dataset.visual = character.visualId ?? character.id;
   fighter.dataset.evolution = String(character.evolutionPhase ?? 1);
   if (character.appearanceId) fighter.dataset.appearance = character.appearanceId;
   else delete fighter.dataset.appearance;
@@ -1091,12 +1180,18 @@ function layoutBattleFormation(characters) {
   arena?.classList.toggle("ally-mixed-rows", allies.some((unit) => unit.row === "front") && allies.some((unit) => unit.row === "back"));
   const hasRearRecruit = allies.some((unit) => ["gojo", "gun-devil-ally"].includes(unit.id));
   const visualRank = (unit) => unit.id === "gojo" ? 0 : unit.id === "gun-devil-ally" ? 1 : unit.row === "back" ? 2 : 3;
-  const visualAllies = hasRearRecruit ? [...allies].sort((a, b) => visualRank(a) - visualRank(b)) : allies;
+  const visualAllies = hasRearRecruit || allies.length >= 4 ? [...allies].sort((a, b) => visualRank(a) - visualRank(b)) : allies;
   visualAllies.forEach((character, index) => {
     const fighter = document.querySelector(`[data-character="${character.id}"]`);
     if (fighter) fighter.style.left = allies.length >= 3
       ? `${2 + index * (allies.length >= 4 ? 14 : 18)}%`
       : hasRearRecruit && allies.length === 2 ? `${2 + index * 27}%` : "";
+  });
+  const titans = characters.filter((unit) => unit.rumblingTitan && unit.alive && unit.team === "enemy");
+  const titanPositions = titans.length === 2 ? [55, 82] : titans.length === 3 ? [48, 66, 84] : [71];
+  titans.forEach((unit, index) => {
+    const fighter = document.querySelector(`[data-character="${unit.id}"]`);
+    fighter?.style.setProperty("--rumbling-lane", `${titanPositions[index]}%`);
   });
   const makimaBattle = characters.some((character) => character.id === "makima" && character.team === "enemy");
   const shinNoiBattle = characters.some((character) => character.id === "shin" && character.team === "enemy") &&
@@ -1152,8 +1247,14 @@ function updateHealth(character) {
     weaknessChip.textContent = `虚弱 · R${character.weaknessRound} 伤害 -50%`;
   } else weaknessChip?.remove();
   row.classList.toggle("is-dead", !character.alive);
+  row.querySelector(".health-name").textContent = character.name;
   const fighter = document.querySelector(`[data-character="${character.id}"]`);
   fighter?.classList.toggle("is-dead", !character.alive);
+  if (fighter && !character.alive) {
+    if (fighter.dataset.visual === "mahoraga") clearSpriteFrame(fighter);
+    if (fighter.dataset.ancientGrabTarget) releaseAncientGrab(fighter);
+    fighter.classList.remove("is-held-by-founder");
+  }
   if (fighter && character.id === "might-guy" && !character.alive)
     fighter.querySelector(".night-guy-eight-gates")?.remove();
   if (fighter && (character.summonerId || character.stageThreeMinion)) {
@@ -1327,13 +1428,13 @@ function renderAllyStatusIcons() {
         description: `${unit.name} 因${unit.bereavementSourceId === "shin" ? "心" : "能井"}倒地，当前 ATK 翻倍、DEF +${unit.bereavementDefenseBonus}；同伴复活后移除。` });
     if (unit.burnStacks > 0) statuses.push({ id: `burn-${unit.id}`,
       name: `${unit.nightGuyBurnStacks > 0 ? "夜凯·" : ""}灼烧 ×${unit.burnStacks}`, image: "assets/status-burn.svg", tone: "debuff",
-      description: `${unit.name}：${unit.burnStacks} 层灼烧${unit.nightGuyBurnStacks > 0 ? `，其中夜凯施加 ${unit.nightGuyBurnStacks} 层` : ""}；每层在完整战斗回合结束时按最大 HP 结算真实伤害，眩晕时伤害翻倍。` });
+      description: `${unit.name}：${unit.burnStacks} 层灼烧${unit.nightGuyBurnStacks > 0 ? `，其中夜凯施加 ${unit.nightGuyBurnStacks} 层` : ""}；每层独立持续 7 回合，按最大 HP 结算真实伤害，眩晕时伤害翻倍。` });
     if (unit.bleedStacks > 0) statuses.push({ id: `bleed-${unit.id}`,
       name: `${unit.gunDevilBleedStacks > 0 ? "枪之恶魔·" : ""}流血 ×${unit.bleedStacks}`, image: "assets/status-bleed.svg", tone: "debuff",
-      description: `${unit.name}：${unit.bleedStacks} 层流血${unit.gunDevilBleedStacks > 0 ? `，其中枪之恶魔普通攻击施加 ${unit.gunDevilBleedStacks} 层` : ""}；各批独立持续 5 回合，每回合结束按最大 HP 结算真实伤害，施加者恢复实际伤害的 40%。` });
+      description: `${unit.name}：${unit.bleedStacks} 层流血${unit.gunDevilBleedStacks > 0 ? `，其中枪之恶魔普通攻击施加 ${unit.gunDevilBleedStacks} 层` : ""}；各批独立持续 5 回合，每回合结束按最大 HP 结算真实伤害，施加者按各自层数恢复实际流血伤害的 40%。` });
     if (unit.poisonStacks > 0) statuses.push({ id: `poison-${unit.id}`, name: `中毒 ×${unit.poisonStacks}`,
       image: "assets/status-poison.svg", tone: "danger",
-      description: `${unit.name}：中毒 ${unit.poisonStacks} 层，每层 ATK、DEF -2%，每回合结束受到最大 HP 1% 的真实伤害。` });
+      description: `${unit.name}：中毒 ${unit.poisonStacks} 层，每层独立持续 3 回合，ATK、DEF -3%，每回合结束受到最大 HP 1% 的真实伤害。` });
     if (unit.suffocating) statuses.push({ id: `suffocation-${unit.id}`, name: "窒息",
       image: "assets/status-suffocation.svg", tone: "danger",
       description: `${unit.name}：ATK +30%、DEF -60%；受到的实际伤害等额扣减本场最大 HP。` });
@@ -1343,6 +1444,10 @@ function renderAllyStatusIcons() {
     if ((unit.gojoVulnerableUntilRound ?? 0) >= battleStatusState.currentRound && unit.gojoVulnerableUntilRound > 0)
       statuses.push({ id: `gojo-vulnerable-${unit.id}`, name: `${unit.name} · 易伤`,
         image: "assets/status-bleed.svg", tone: "debuff", description: "受到伤害增加 15%，持续 1 回合。" });
+    if (unit.blackFlashHits > 0) statuses.push({ id: `black-flash-${unit.id}`, name: `黑闪减防 ×${unit.blackFlashHits}`,
+      image: ANCIENT_UNITS.sukuna.asset, tone: "debuff", description: "每次降低当前 DEF 的 5%，持续至战斗结束。" });
+    if (unit.sukunaDomainVisible) statuses.push({ id: "sukuna-domain", name: "宿傩领域",
+      image: unit.asset, tone: "buff", description: "ATK +400 并免疫伤害，对已有减益的目标造成 1.3 倍伤害，并吸取敌方实际流血伤害的 100% 恢复自身 HP。技能「开！」对全体造成真实伤害，并施加 3 层灼烧。" });
     if (unit.darknessPhaseActive) statuses.push({ id: "darkness-phase", name: "黑暗再临",
       image: unit.asset, tone: "buff", description: "暗之恶魔 ATK 为基础值的 150%；白昼为基础值的 75%。我方不能使用主动技能。" });
     if (unit.darknessVanish) statuses.push({ id: "darkness-vanish", name: "暗魔·虚化",
@@ -1394,11 +1499,15 @@ function renderAllyStatusIcons() {
   if (campaign?.vipTrialTicket && !campaign.vipTrialTicket.used)
     allyStatuses.push({ id: "vip-trial-ticket", name: "临时高级VIP体验券", image: TREASURE_DATA.premium_vip_card.image, tone: "buff",
       description: "下一间商店可六折购买一件商品；离开该商店后失效。" });
-  if (campaign?.shopDiscount && !campaign.shopDiscount.expired) {
-    const vip = campaign.shopDiscount;
+  for (const vip of getVipCards(campaign).filter((card) => !card.expired)) {
     const limits = vip.type === "premium_vip_card" ? { purchases: 5, shops: 4 } : { purchases: 3, shops: 2 };
-    allyStatuses.push({ id: "vip-card-active", name: TREASURE_DATA[vip.type].name, image: TREASURE_DATA[vip.type].image, tone: "buff",
+    allyStatuses.push({ id: `vip-card-active-${vip.type}`, name: TREASURE_DATA[vip.type].name, image: TREASURE_DATA[vip.type].image, tone: "buff",
       description: `商店 ${vip.multiplier * 10} 折；还能以折扣购买 ${limits.purchases - vip.usedPurchases} 件商品，或进入 ${limits.shops - vip.enteredShops} 间新商店。` });
+  }
+  if (ownsPartyTreasure(campaign, "moonlight_box")) {
+    const progress = campaign.moonlightBox ?? { rests: 0, copies: 0 };
+    allyStatuses.push({ id: "moonlight-charge", name: "月光宝盒", image: TREASURE_DATA.moonlight_box.image,
+      tone: "buff", description: `篝火回血进度 ${progress.rests}/3，可复制 ${progress.copies} 次。` });
   }
   for (const effect of temporaryEffects) {
     const isCafe = ["coffee_shop", "coffee_help", "anteiku_2"].includes(effect.id);
@@ -1800,7 +1909,7 @@ function clearEffects() {
   clearBorosVisuals();
   lastBorosVisualCastId = null;
   lastGilgameshVisualCastId = null;
-  document.querySelectorAll(".colossal-battle-smoke, .gilgamesh-visual, .trial-projectile, .shin-hammer-projectile, .eren-warhammer-strike, .evolution-entrance, .clone-protect-effect, .summon-portal, .arima-weakpoint, .cannot-act-effect, .skill-book-opening, .gojo-domain-cinematic, .gojo-execution-overlay, .gojo-skill-effect, .darkness-entrance, .darkness-sever-overlay, .apocalypse-sword, .gravity-circle, .gravity-dish, .hidden-yoru-entrance, .hidden-spinal-sword, .hidden-boss-projectile, .hidden-boss-ground-effect, .hidden-yoru-summoned-gun, .hidden-yoru-tank, .aging-choice-overlay, .aging-projectile, .aging-absorbed, .aging-passive-effect, .hakari-passive-effect, .hakari-coin-rain, .hakari-dice-roll").forEach((node) => node.remove());
+  document.querySelectorAll(".colossal-battle-smoke, .gilgamesh-visual, .ancient-slash-projectile, .trial-projectile, .shin-hammer-projectile, .eren-warhammer-strike, .evolution-entrance, .clone-protect-effect, .summon-portal, .arima-weakpoint, .cannot-act-effect, .skill-book-opening, .gojo-domain-cinematic, .gojo-execution-overlay, .gojo-skill-effect, .darkness-entrance, .darkness-sever-overlay, .apocalypse-sword, .gravity-circle, .gravity-dish, .hidden-yoru-entrance, .hidden-spinal-sword, .hidden-boss-projectile, .hidden-boss-ground-effect, .hidden-yoru-summoned-gun, .hidden-yoru-tank, .aging-choice-overlay, .aging-projectile, .aging-absorbed, .aging-passive-effect, .hakari-passive-effect, .hakari-coin-rain, .hakari-dice-roll").forEach((node) => node.remove());
   document.querySelectorAll(".fighter.is-yoru-countering").forEach((node) => node.classList.remove("is-yoru-countering"));
   clearAllSpriteFrameCycles();
   timer = null;
@@ -1853,6 +1962,10 @@ function clearEffects() {
     fighter.style.removeProperty("--death-duration");
     fighter.style.removeProperty("--steam-duration");
     fighter.style.removeProperty("--formation-offset");
+    fighter.style.removeProperty("--rumbling-step");
+    fighter.style.removeProperty("--melee-y");
+    releaseAncientGrab(fighter);
+    fighter.querySelector(".mahoraga-adapt-effect")?.remove();
     clearSpriteFrame(fighter);
     const damage = fighter.querySelector(".damage-number");
     if (damage) {
@@ -1860,7 +1973,9 @@ function clearEffects() {
       damage.classList.remove("pop");
     }
   });
-  document.querySelectorAll(".deidara-bird-projectile").forEach((projectile) => projectile.remove());
+  document.querySelectorAll(".deidara-bird-projectile, .sukuna-domain-impact").forEach((effect) => effect.remove());
+  setSukunaDomainAmbience(false);
+  $(".arena").getAnimations().find((animation) => animation.id === "rumbling-shake")?.cancel();
   document.querySelectorAll(".c0-explosion-overlay").forEach((overlay) => overlay.remove());
   $("#battle-stamp").className = "battle-stamp";
   $("#battle-stamp").textContent = "";
@@ -2313,7 +2428,119 @@ function showHakariRollEffect(actor, roll, rain = true) {
   arena.append(layer);
 }
 
+function releaseAncientGrab(fighter) {
+  if (!fighter?.dataset.ancientGrabTarget) return;
+  document.querySelector('[data-character="' + fighter.dataset.ancientGrabTarget + '"]')?.classList.remove("is-held-by-founder");
+  delete fighter.dataset.ancientGrabTarget;
+  fighter.classList.remove("is-founder-grabbing");
+  fighter.style.removeProperty("--founder-grab-x");
+  fighter.style.removeProperty("--founder-grab-y");
+}
+
+function playAncientEvent(event, finish) {
+  const unit = viewState.characters.find((entry) => entry.id === event.attackerId);
+  if (!unit) return finish();
+  const fighter = document.querySelector(`[data-character="${unit.id}"]`);
+  let animation = event.animation;
+  if (event.type === "ancient-form") {
+    Object.assign(unit, event.character);
+    mountFighter(unit);
+    layoutBattleFormation(viewState.characters);
+    updateHealth(unit);
+    addLog(`<b>${unit.name}</b> ${unit.giantHome ? "发动归宿，巨人化复起。" : "完成变身，开始地鸣。"}`, "log-skill");
+  } else if (event.type === "ancient-domain") {
+    unit.sukunaDomainVisible = event.active;
+    if (Number.isFinite(event.effectiveAtk)) unit.atk = event.effectiveAtk;
+    showAncientBackground(event.active ? ANCIENT_CHALLENGES.sukuna.phaseBackground : ANCIENT_CHALLENGES.sukuna.background);
+    setSukunaDomainAmbience(event.active);
+    if (event.active) animation = "domain";
+    addLog(event.active ? "两面宿傩展开领域，ATK +400，免疫伤害。" : "两面宿傩的领域结束，ATK 加成移除。", "log-enemy");
+  } else if (event.type === "ancient-growth") {
+    const grew = unit.maxHp < event.targetMaxHp;
+    Object.assign(unit, { currentHp: event.targetHp, maxHp: event.targetMaxHp, def: event.def });
+    updateHealth(unit);
+    const layer = fighter?.querySelector(".sprite-visual");
+    const asset = unit.adaptationAsset ?? ANCIENT_UNITS.mahoraga.adaptationAsset;
+    if (grew && layer && unit.alive) {
+      const effect = document.createElement("img");
+      effect.className = "mahoraga-adapt-effect";
+      effect.src = asset;
+      effect.alt = "";
+      const duration = playbackDelay(450);
+      layer.append(effect);
+      effect.animate([{ opacity: .25 }, { opacity: 1, offset: .25 }, { opacity: 0 }], { duration });
+      timer = window.setTimeout(() => {
+        timer = null;
+        effect.remove();
+        finish();
+      }, duration);
+      return;
+    }
+  } else if (event.type === "ancient-leave") {
+    unit.alive = false;
+    unit.currentHp = 0;
+    if (fighter) { stopSpriteFrameCycle(fighter); fighter.hidden = true; }
+    document.querySelector(`[data-health="${unit.id}"]`)?.remove();
+    layoutBattleFormation(viewState.characters);
+  } else if (event.type === "ancient-advance") {
+    animation = "advance";
+    fighter?.style.setProperty("--rumbling-step", `${event.age * 4}px`);
+  }
+  const settleImpact = () => {
+    for (const hit of event.hits ?? []) {
+      const target = viewState.characters.find((entry) => entry.id === hit.targetId);
+      if (!target) continue;
+      Object.assign(target, { currentHp: hit.targetHp, maxHp: hit.targetMaxHp, alive: !hit.targetDied, shieldHp: hit.targetShield ?? 0 });
+      updateHealth(target);
+      document.querySelector(`[data-character="${target.id}"]`)?.classList.toggle("is-dead", hit.targetDied);
+      if (hit.actualDamage) addLog(`<b>${target.name}</b>受到 ${hit.actualDamage} 点伤害。`, "log-skill");
+    }
+    if (event.rumblingStarted) showAncientBackground(ANCIENT_CHALLENGES.ymir.phaseBackground);
+    if ((event.hits?.length ?? 0) > 0 &&
+      (event.label === "地鸣溢出" || (unit.rumblingTitan && event.label === "践踏"))) shakeRumblingArena();
+    if (event.label) addLog(`<b>${unit.name}</b> · ${event.label}`, "log-skill");
+    if (event.type === "ancient-impact" && event.animation === "impact") releaseAncientGrab(fighter);
+    if (fighter && unit.alive) startIdleCycle(fighter, unit);
+    renderAllyStatusIcons();
+    finish();
+  };
+
+  if (event.projectileAsset && fighter) {
+    const flightTime = playbackDelay(420);
+    for (const hit of event.hits ?? []) {
+      const target = document.querySelector(`[data-character="${hit.targetId}"]`);
+      launchAncientSlash(fighter, target, event.projectileAsset, flightTime);
+    }
+    timer = window.setTimeout(() => { timer = null; settleImpact(); }, flightTime);
+    return;
+  }
+  const frames = animationFrameNames(unit, animation);
+  if (!fighter || !frames.length) return settleImpact();
+  const duration = playbackDelay(animation === "domain" ? 700 : 450);
+  stopSpriteFrameCycle(fighter);
+  startFrameCycle(fighter, unit, animation, frames, duration / frames.length, false);
+  timer = window.setTimeout(() => {
+    timer = null;
+    if (event.type === "ancient-grab") {
+      const target = document.querySelector('[data-character="' + event.targetId + '"]:not(.is-dead)');
+      if (target) {
+        const source = fighter.getBoundingClientRect();
+        const victim = target.getBoundingClientRect();
+        const gap = Math.min(38, victim.width * .4);
+        const offsetX = victim.left + victim.width / 2 - (source.left + source.width / 2) + gap;
+        fighter.style.setProperty("--founder-grab-x", offsetX + "px");
+        fighter.style.setProperty("--founder-grab-y", (victim.bottom - source.bottom) + "px");
+        fighter.dataset.ancientGrabTarget = event.targetId;
+        fighter.classList.add("is-founder-grabbing");
+        target.classList.add("is-held-by-founder");
+      }
+    }
+    settleImpact();
+  }, duration);
+}
+
 function playEvent(event, finish) {
+  if (event.type.startsWith("ancient-")) return playAncientEvent(event, finish);
   if (Number.isFinite(event.round) && event.round !== battleStatusState.currentRound) {
     battleStatusState.currentRound = event.round;
     hideExpiredFallenUnits();
@@ -2596,9 +2823,7 @@ function playEvent(event, finish) {
         const ally = viewState.characters.find((entry) => entry.id === affected.targetId);
         if (ally) { Object.assign(ally, affected.combatStats); updateHealth(ally); }
       }
-      if (["vip_card", "premium_vip_card"].includes(id) && campaign.shopDiscount?.type === id &&
-          !campaign.partyIds.some((partyId) => campaign.partyStates[partyId]?.permanentEffects?.some((effect) => effect.id === id)))
-        campaign.shopDiscount.expired = true;
+      if (["vip_card", "premium_vip_card"].includes(id)) expireUnownedVipCard(campaign, id);
     }
     addLog(event.removedTreasure
       ? `<b>衰老</b>：牺牲了 ${event.removedTreasure.name}，免除第 ${event.round} 回合阶段惩罚。`
@@ -3255,8 +3480,9 @@ function playEvent(event, finish) {
     const fighter = mountFighter(summoned);
     layoutBattleFormation(viewState.characters);
     updateHealth(summoned);
-    const summonAura = owner?.id === "makima" || owner?.id === "tang" && summoned.tangSummonKind === "wukong"
-      ? owner.summonAuraAsset : null;
+    if (owner?.id === "ymir" && ownerFighter && !owner.founderActive) showFighterFrame(ownerFighter, owner, "summon", "cast");
+    const summonAura = summoned.summonAuraAsset ?? ((owner?.id === "makima" || owner?.id === "tang" && summoned.tangSummonKind === "wukong")
+      ? owner.summonAuraAsset : null);
     const duration = playbackDelay(950, 475);
     if (fighter && !summonAura) {
       fighter.style.setProperty("--summon-duration", `${duration}ms`);
@@ -3501,6 +3727,7 @@ function playEvent(event, finish) {
     return;
   }
   if (event.type === "battle-end") {
+    setSukunaDomainAmbience(false);
     document.querySelectorAll(".colossal-battle-smoke, .gilgamesh-visual, .hidden-spinal-sword, .hidden-yoru-tank, .hidden-yoru-summoned-gun, .hidden-boss-projectile, .hidden-boss-ground-effect").forEach((node) => node.remove());
     const win = event.outcome === "victory";
     const player = pendingResult.finalCharacters.find((character) => character.team === "ally");
@@ -3593,6 +3820,7 @@ function playEvent(event, finish) {
       }
       };
       if (campaign.pendingMakimaReward) return renderMakimaReward(continueTransition);
+      if (campaign.pendingGiantHomeReward) return renderGiantHomeReward(continueTransition);
       if (campaign.pendingEightGatesReward) return renderEightGatesReward(continueTransition);
       if (campaign.pendingApocalypseReward) return renderApocalypseReward(continueTransition);
       if (getFateReward(campaign)) return renderFateReward(continueTransition);
@@ -3720,6 +3948,15 @@ function playEvent(event, finish) {
     addLog(`<b>${actor?.name ?? "角色"}</b> 被动 <span class="skill-name">${event.skillName}</span> 生效：ATK ${event.originalAtk} → ${event.effectiveAtk}（+${Math.round((event.attackBonus ?? .25) * 100)}%）。`, "log-skill");
     return finish();
   }
+  if (event.type === "timed-stack-expire") {
+    const unit = viewState.characters.find((entry) => entry.id === event.targetId);
+    if (unit) {
+      unit[`${event.effect}Stacks`] = event.stacks;
+      if (event.effect === "burn") unit.nightGuyBurnStacks = event.nightGuyBurnStacks ?? 0;
+    }
+    renderAllyStatusIcons();
+    return finish();
+  }
   if (event.type === "bleed-expire") {
     const target = viewState.characters.find((unit) => unit.id === event.targetId);
     if (target) {
@@ -3785,7 +4022,7 @@ function playEvent(event, finish) {
         for (const heal of event.bleedHeals ?? []) {
           const source = viewState.characters.find((unit) => unit.id === heal.sourceId);
           if (source) { source.currentHp = heal.hpAfter; updateHealth(source); }
-          addLog(`<b>${source?.name ?? heal.sourceId}</b> 从流血中恢复 ${heal.healed} HP。`, "log-skill");
+          addLog(`<b>${source?.name ?? heal.sourceId}</b> ${heal.domainDrain ? "通过领域吸取流血" : "从流血中"}恢复 ${heal.healed} HP。`, "log-skill");
         }
       }
       addLog(`<span class="round-label">R${event.round}</span> <b>${target.name}</b> ${event.type === "trial-dot" ? event.name : "延迟伤害"}：HP -${event.damage}${event.stunnedBurn ? "（眩晕灼烧翻倍）" : ""}。`, "log-enemy");
@@ -3879,7 +4116,8 @@ function playEvent(event, finish) {
   const isShinHammer = attacker.id === "shin" && event.skillId === "shin-strike";
   const isDefaultFrontApproach = attacker.team === "enemy" && attacker.row === "front" && !event.skilled && !isBorosPunch && !isKiraPunch;
   const isHeavenlyCombo = !event.skilled && event.segmentCount > 1 && attacker.extraPassiveSkillIds?.includes("heavenly-restriction-book");
-  const isMelee = !isDarknessSever && !isErenWarhammer && !isShinHammer && ((event.attackType === "melee" && !(attacker.team === "enemy" && attacker.row === "back")) || isDefaultFrontApproach || isHeavenlyCombo);
+  const meleeFromBack = !event.skilled && attacker.meleeFromBack;
+  const isMelee = !isDarknessSever && !isErenWarhammer && !isShinHammer && ((event.attackType === "melee" && (meleeFromBack || !(attacker.team === "enemy" && attacker.row === "back"))) || isDefaultFrontApproach || isHeavenlyCombo);
   const actionTiming = isMelee ? timings.melee : event.attackType === "magic" ? timings.magic : timings.ranged;
   const skillAnimationName = event.skilled ? attacker.skillAnimationMap?.[event.skillId] : null;
   const skillAnimationFrames = skillAnimationName ? animationFrameNames(attacker, skillAnimationName) : [];
@@ -4006,6 +4244,7 @@ function playEvent(event, finish) {
     const stopGap = (sourceBox.width + targetBox.width) * 0.5;
     const lungeDistance = Math.max(0, Math.abs(delta) - stopGap);
     const lunge = Math.sign(delta) * lungeDistance;
+    if (meleeFromBack) sourceEl.style.setProperty("--melee-y", (targetBox.bottom - sourceBox.bottom) + "px");
     if (!isTojiCombo || tojiFirst) sourceEl.style.setProperty("--melee-x", `${lunge}px`);
     if (isNightStrike) {
       const currentShift = Number.parseFloat(sourceEl.style.getPropertyValue("--night-x")) || 0;
@@ -4260,6 +4499,11 @@ function playEvent(event, finish) {
 
   let birdProjectile = null;
   let gojoSkillEffect = null;
+  if (event.skillId === "sukuna-open") {
+    const flightTime = Math.min(scaled(330), impactDelay);
+    scheduleBorosVisual(() => launchAncientSlash(sourceEl, targetEl, attacker.slashAsset, flightTime),
+      Math.max(0, impactDelay - flightTime));
+  }
   if (attacker.id === "gun-devil-ally" && event.skillId === "gun-devil-charged-shot")
     scheduleBorosVisual(() => {
       trialProjectile = launchGunAllyProjectile(sourceEl, targetEl, attacker.projectileAsset, scaled(340));
@@ -4302,6 +4546,7 @@ function playEvent(event, finish) {
 
   attackTimer = window.setTimeout(() => {
     attackTimer = null;
+    if (event.sukunaDomainAttack && !event.dodged) showSukunaDomainImpact(targetEl, Math.max(300, scaled(620)));
     if (event.trialDamage?.cloneSpent) {
       const protector = viewState.characters.find((unit) => unit.id === "naruto" && unit.team === target.team);
       if (protector) protector.chakraClones = event.trialDamage.clonesRemaining;
@@ -4331,6 +4576,7 @@ function playEvent(event, finish) {
     if (Number.isFinite(event.targetMaxHp)) target.maxHp = event.targetMaxHp;
     target.alive = event.targetHp > 0;
     target.burnStacks = event.burnStacks ?? target.burnStacks ?? 0;
+    if (event.blackFlash) target.blackFlashHits = event.blackFlashHits ?? target.blackFlashHits;
     target.bleedStacks = event.bleedStacks ?? target.bleedStacks ?? 0;
     target.gunDevilBleedStacks = event.gunDevilBleedStacks ?? target.gunDevilBleedStacks ?? 0;
     target.nightGuyBurnStacks = event.nightGuyBurnStacks ?? target.nightGuyBurnStacks ?? 0;
@@ -4617,6 +4863,7 @@ function playEvent(event, finish) {
       event.tangChantHeal ? `<span class="skill-name">诵经击杀：恢复 ${event.tangChantHeal} HP</span>` : "",
       event.tangSummonGrowth ? `<span class="skill-name">取经之路：唐僧${Object.entries(event.tangSummonGrowth).filter(([key]) => key !== "recipientId").map(([key, value]) => `${({atk:"ATK",def:"DEF",spd:"SPD",maxHp:"最大 HP"})[key]} +${value}`).join("、")}</span>` : "",
       event.trialDamage?.heraclesHitsRemaining != null && !event.trialDamage.heraclesAwakened ? `<span class="skill-name">十二试炼还需命中 ${event.trialDamage.heraclesHitsRemaining} 次</span>` : "",
+      event.blackFlash ? '<span class="skill-name">黑闪</span>' : "",
       event.burnStacksApplied > 0 ? `<span class="skill-name">灼烧 +${event.burnStacksApplied} 层（共 ${event.burnStacks} 层）</span>` : "",
       event.bleedStacksApplied > 0 ? `<span class="skill-name">流血 +${event.bleedStacksApplied} 层（共 ${event.bleedStacks} 层）</span>` : "",
       event.stunApplied ? '<span class="skill-name">下一次行动眩晕</span>' : "",
@@ -4723,6 +4970,7 @@ function playEvent(event, finish) {
     if (!isTojiCombo || tojiLast) sourceEl.classList.remove("is-toji-approaching", "is-toji-at-target", "is-toji-returning");
     targetEl.classList.remove("is-hit", "is-dodging", "is-critical", "is-impact", "is-hit-stun", "is-hit-recoil", "is-kaneki-reactive");
     if (!isTojiCombo || tojiLast) sourceEl.style.removeProperty("--melee-x");
+    if (meleeFromBack) sourceEl.style.removeProperty("--melee-y");
     sourceEl.style.removeProperty("--kaneki-launch-x");
     sourceEl.style.removeProperty("--kaneki-nudge");
     sourceEl.style.removeProperty("--kaneki-launch-duration");
@@ -4973,6 +5221,12 @@ function playEnemyEntrance(entrance, token, onComplete) {
   entrancePreloadTimer = window.setTimeout(reveal, 1200);
 }
 
+function showAncientBackground(path = null) {
+  const arena = $(".arena");
+  if (path) arena.style.backgroundImage = `url("${path}")`;
+  else arena.style.removeProperty("background-image");
+}
+
 function beginBattle() {
   if (getFateReward(campaign)) return renderFateReward(() => beginBattle());
   if (getDragonRadarOffer(campaign)) return renderDragonRadarOffer(() => beginBattle());
@@ -4988,9 +5242,23 @@ function beginBattle() {
   $("#battle-screen .brand-copy .eyebrow").textContent = `PIXEL ROGUELIKE · ACT 0${campaign.stageId}`;
   const prepared = restoredBattle?.prepared ?? prepareBattle(campaign);
   if (!prepared) return false;
+  const ancient = ANCIENT_CHALLENGES[prepared.battle.ancientChallenge];
+  showAncientBackground(ancient?.background);
+  $("#battle-screen").classList.toggle("ancient-battle", Boolean(ancient));
   $("#battle-screen").classList.toggle("aging-battle", prepared.battle.enemies?.includes("aging-devil"));
   $("#battle-screen").classList.toggle("hakari-battle", prepared.battle.enemies?.includes("hakari"));
   $("#battle-screen").classList.toggle("darkness-battle", prepared.battle.enemies?.includes("darkness-devil"));
+  if (ancient) {
+    const templates = prepared.battle.ancientChallenge === "ymir"
+      ? [ANCIENT_UNITS.ymir, ANCIENT_UNITS["founder-ymir"], ANCIENT_UNITS["rumbling-titan"]]
+      : [ANCIENT_UNITS.sukuna, ANCIENT_UNITS.mahoraga];
+    const assets = [ancient.phaseBackground, ancient.domainImpact, ...templates.flatMap((unit) =>
+      [unit.slashAsset, unit.adaptationAsset, ...Object.values(unit.animations).flatMap((animation) => Object.values(animation.frames))])].filter(Boolean);
+    for (const asset of assets) {
+      const preload = new Image();
+      preload.src = new URL(asset, import.meta.url).href;
+    }
+  }
   const initialMakimaSummons = restoredBattle?.result ? [] : prepared.roster.filter((unit) => unit.stageThreeMinion && unit.team === "enemy");
   if (restoredBattle) campaign.combatLaunched = true;
   lastPreparedBattle = prepared;
@@ -5039,6 +5307,11 @@ function beginBattle() {
         passiveVisualPreloads.set(asset, image);
       }
     }
+    if (character.adaptationAsset && !passiveVisualPreloads.has(character.adaptationAsset)) {
+      const image = new Image();
+      image.src = new URL(character.adaptationAsset, import.meta.url).href;
+      passiveVisualPreloads.set(character.adaptationAsset, image);
+    }
     if (character.passiveProtectionAsset && !passiveVisualPreloads.has(character.passiveProtectionAsset)) {
       const image = new Image();
       image.decoding = "async";
@@ -5050,13 +5323,13 @@ function beginBattle() {
   }
   $("#arena-location").textContent = prepared.battle.location;
   $("#boss-warning").hidden = prepared.battle.type !== "boss";
-  if (prepared.battle.type === "boss") $("#boss-warning-text").textContent = prepared.battle.hiddenBoss
+  if (prepared.battle.type === "boss") $("#boss-warning-text").textContent = ancient?.warning ?? (prepared.battle.hiddenBoss
     ? "⚠️ 枪之恶魔与战争恶魔·夜将连续作战。"
     : campaign.stageId === 4 ? "⚠️ 暗之恶魔会周期性封锁主动技能。"
     : campaign.stageId === 3
     ? "⚠️ 玛奇玛正在召集眷属。"
     : campaign.stageId === 2 ? "⚠️ 龙级灾难：波罗斯！注意他的三阶段形态变化！"
-    : "艺术就是爆炸！要尽快击败迪达拉！";
+    : "艺术就是爆炸！要尽快击败迪达拉！");
   const typeNames = { normal: "普通战", "normal-hard": "强化普通战", elite: "精英战", boss: "首领战", event: "奇遇战" };
   $("#battle-stage-label").textContent = `第 ${prepared.battle.step} 步 · ${typeNames[prepared.battle.type]}`;
   log.innerHTML = "";
@@ -5068,12 +5341,12 @@ function beginBattle() {
   updateSpeedControl();
   $("#log-count").textContent = "战斗进行中";
   addLog(`第 ${prepared.battle.number} 场开始：${prepared.battle.title}`, "log-start");
-  if (prepared.battle.type === "boss" && campaign.stageId === 1) {
+  if (!ancient && prepared.battle.type === "boss" && campaign.stageId === 1) {
     const boss = prepared.roster.find((character) => Number.isFinite(character.c0DamagePerRound));
     const c4Chance = Math.round((boss?.skill?.chance ?? 0) * 100);
     addLog(`迪达拉的 C0 每个完整行动回合积累 ${boss?.c0DamagePerRound ?? 70} 点真实伤害；C4 迦楼罗有 ${c4Chance}% 概率造成 1.2 倍伤害并降低目标 DEF 20 点。`, "log-enemy");
   }
-  if (prepared.battle.type === "boss" && campaign.stageId === 2) {
+  if (!ancient && prepared.battle.type === "boss" && campaign.stageId === 2) {
     addLog("波罗斯阶段一受到伤害减少 10%；阶段二每个完整回合 SPD +10；阶段三入场 ATK +80、DEF -40、SPD +100、吸血 +10%，之后每个完整回合 ATK +30。", "log-enemy");
   }
   const startFight = () => {
@@ -5301,6 +5574,19 @@ function renderGuyIntro() {
       if (!finishGuyIntro(campaign)) return false;
       renderRoute(); return true;
     }, "ACT 02 · HIDDEN CHALLENGE", null, { darkScene: true });
+}
+
+function renderGiantHomeReward(onComplete) {
+  renderDecisionScreen("归宿", "选择一名队员学习技能书。",
+    campaign.partyIds.map((id) => decisionChoice(id, partyPresentation(id)?.name ?? id,
+      SKILL_DATA["giant-home"].description, false, "assets/shop/skill-book.png")),
+    "确认学习", (id) => {
+      if (!claimGiantHomeReward(campaign, id)) return false;
+      saveCampaign();
+      updateProgressionDisplays();
+      onComplete();
+      return true;
+    }, "归宿");
 }
 
 function renderEightGatesReward(onComplete = null) {
@@ -5539,7 +5825,7 @@ function chooseShopRecipient() {
         preview?.upgradeUnavailable ? "该角色没有可升级的 Lv.1 被动" :
         slot.categoryId === "medicine" ? `◆ ${slot.price} 精华` : `◆ ${slot.price} 精华 · 此角色已有 ${preview?.ownedCount ?? 0} 件`;
       $("#shop-detail-buy").disabled = Boolean(preview?.recipientIneligible || preview?.alreadyOwned || preview?.upgradeUnavailable);
-      $("#shop-detail-buy").textContent = preview?.recipientIneligible ? "无法学习" : preview?.alreadyOwned ? "已拥有" : preview?.upgradeUnavailable ? "无法升级" : slot.itemId === "prison_realm" && campaign.partyIds.length >= MAX_PARTY_MEMBERS ? "选择替换伙伴" : "确认购买";
+      $("#shop-detail-buy").textContent = preview?.recipientIneligible ? "无法学习" : preview?.alreadyOwned ? "已拥有" : preview?.upgradeUnavailable ? "无法升级" : slot.itemId === "prison_realm" && campaign.partyIds.length >= partyCapacity(campaign) ? "选择替换伙伴" : "确认购买";
     });
     recipients.append(choice);
   }
@@ -5550,7 +5836,7 @@ function chooseShopRecipient() {
 function purchaseShopSlot(index) {
   if (!selectedShopRecipientId) return false;
   const slot = campaign.activeShop.slots[index];
-  if (slot.itemId === "prison_realm" && campaign.partyIds.length >= MAX_PARTY_MEMBERS && !selectedShopReplaceId) {
+  if (slot.itemId === "prison_realm" && campaign.partyIds.length >= partyCapacity(campaign) && !selectedShopReplaceId) {
     const recipients = $("#shop-detail-recipients");
     recipients.querySelectorAll(".shop-replace-choice, .shop-replace-heading").forEach((entry) => entry.remove());
     const prompt = document.createElement("strong");
@@ -5568,6 +5854,15 @@ function purchaseShopSlot(index) {
       });
       recipients.append(choice);
     }
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "shop-recipient-choice shop-replace-choice";
+    cancel.textContent = "不替换";
+    cancel.addEventListener("click", () => {
+      selectedShopReplaceId = null;
+      $("#shop-detail-dialog").close();
+    });
+    recipients.append(cancel);
     $("#shop-detail-buy").textContent = "请先选择离队伙伴";
     return false;
   }
@@ -5773,7 +6068,7 @@ function renderEnding() {
   $("#ending-mark").textContent = won ? "★" : "…";
   $("#ending-title").textContent = won ? (campaign.stageId === 4 ? "第四大关通关！" : campaign.hiddenBoss?.resolved ? "隐藏首领挑战完成！" : campaign.stageId === 3 ? "第三大关通关！" : campaign.stageId === 2 ? "第二大关通关！" : "第一大关通关！") : "本局挑战结束";
   $("#ending-copy").textContent = won
-    ? (campaign.stageId === 4 ? "你击败了暗之恶魔，完成了第四大关。" : campaign.hiddenBoss?.resolved ? "你击败了枪之恶魔与战争恶魔·夜，获得 20 点精华。" : campaign.stageId === 3 ? "你击败了玛奇玛，完成了第三大关。" : campaign.stageId === 2 ? "你击败了波罗斯，完成了第二大关。" : "你战胜了遗迹首领，完成了第一大关。")
+    ? (campaign.stageId === 4 ? "你击败了暗之恶魔，完成了第四大关。" : campaign.hiddenBoss?.resolved ? "你击败了枪之恶魔与战争恶魔·夜，获得 15 点精华。" : campaign.stageId === 3 ? "你击败了玛奇玛，完成了第三大关。" : campaign.stageId === 2 ? "你击败了波罗斯，完成了第二大关。" : "你战胜了遗迹首领，完成了第一大关。")
     : (partyPresentation(campaign.playerId)?.name ?? "角色") + "倒下了，旅程止步于第 " + campaign.step + " 步。";
   if (won && campaign.devBattleOnly && campaign.hiddenBoss?.resolved) {
     const learnerId = campaign.partyIds.concat(campaign.reservePartyIds ?? []).find((id) =>
@@ -6112,7 +6407,7 @@ function renderSquad() {
   panel.querySelector(".squad-treasures").hidden = squadSide === "enemy";
   panel.querySelector("#squad-treasure-detail").hidden = squadSide === "enemy" || !selectedStatusId?.startsWith("treasure-");
   panel.querySelector(".reserve-heading span").textContent = squadSide === "enemy" ? `${enemies.length} 名敌人`
-    : summons.length ? `${campaign.partyIds.length} 名队员 · ${summons.length} 名召唤物` : `${campaign.partyIds.length} / ${MAX_PARTY_MEMBERS}`;
+    : summons.length ? `${campaign.partyIds.length} 名队员 · ${summons.length} 名召唤物` : `${campaign.partyIds.length} / ${partyCapacity(campaign)}`;
   const slots = panel.querySelector(".squad-slots");
   slots.replaceChildren();
   slots.classList.toggle("is-enemy-view", squadSide === "enemy");
@@ -6158,7 +6453,7 @@ function renderSquad() {
     button.addEventListener("click", () => openCharacterDetail(summon.id));
     slots.append(button);
   }
-  for (let index = campaign.partyIds.length; index < MAX_PARTY_MEMBERS; index++) {
+  for (let index = campaign.partyIds.length; index < partyCapacity(campaign); index++) {
     const empty = document.createElement("div");
     empty.className = "squad-slot empty-slot";
     empty.innerHTML = "<b>＋</b><span>预留</span>";
@@ -6660,7 +6955,7 @@ function chooseExtraCampfireSkill(state, firstSkillId, onFinish, actLabel) {
 }
 
 function renderCampfire() {
-  if (campaign?.stageId >= 2) {
+  if (campaign?.stageId >= 2 || campaign?.partyIds?.length > 1) {
     const members = getStageTwoCampfireOptions(campaign);
     if (!members) return;
     const healText = members.map(({ characterId, options }) => {
@@ -6680,11 +6975,13 @@ function renderCampfire() {
         `献祭 4 个枪魔碎片，移除其属性收益（现有 ${apocalypseUpgrade.fragments}/4）。`, apocalypseUpgrade.fragments < 4)] : []),
       ...(arimaChallenge ? [decisionChoice("arima_challenge", "挑战有马贵将", "你将以全盛姿态挑战敌人，即使失败也不会结束旅途")]: []),
       ...(campaign.runCharacterState?.eventSeries?.anteiku?.chapter3Failed ? [decisionChoice("arima_failed", "有马贵将 · 已挑战失败", "本局无法再次挑战。", true)] : []),
+      ...ancientCampfireChoices(),
       ...(guyChallenge ? [decisionChoice("guy_challenge", "凯的约定", "你将以全盛姿态挑战敌人，即使失败也不会结束旅途")]: []),
       ...(campaign.guyChallenge?.failed ? [decisionChoice("guy_failed", "凯的约定 · 已挑战失败", "本局无法再次挑战。", true)] : []),
       ...(deferredBoss ? [decisionChoice("hidden_boss", "挑战枪之恶魔", "你将以全盛姿态挑战敌人，即使失败也不会结束旅途")]: []),
       ...(campaign.hiddenBoss?.failed ? [decisionChoice("hidden_boss_failed", "枪之恶魔 · 已挑战失败", "本局无法再次挑战。", true)] : []),
     ], "确认", (id) => {
+      if (id.startsWith("ancient|")) return openAncientCampfireBattle(id);
       if (id === "guy_challenge") {
         if (!beginGuyCampfireChallenge(campaign)) return false;
         beginBattle(); return true;
@@ -6754,10 +7051,12 @@ function renderCampfire() {
     ? "在此选择休息治疗，或凭「天天向上」训练两次主动技能。" : "在此选择休息治疗，或训练一项主动技能。", [
     decisionChoice("rest", "休息治疗", rest.blockedBy ? "石鬼面阻止篝火回血。" : `恢复 ${rest.healAmount} HP（当前 ${campaign.runCharacterState.currentHp}/${campaign.runCharacterState.maxHp}）。`),
     decisionChoice("skill_upgrade", "技能升级", upgrade.enabled ? upgrade.skills.map((entry) => entry.currentLevel ? `${entry.name} Lv.${entry.currentLevel} → Lv.${entry.nextLevel}` : `学习 ${entry.name} Lv.1`).join("、") : upgrade.reason, !upgrade.enabled),
+    ...ancientCampfireChoices(),
     ...(!campaign.activeNode?.hiddenChallengeUsed && campaign.hiddenBoss?.unlocked && !campaign.hiddenBoss.resolved && !campaign.hiddenBoss.attempted
       ? [decisionChoice("hidden_boss", "挑战枪之恶魔与战争恶魔·夜", "若击败战争恶魔，你将获得她的眷属。")]
       : []),
   ], "确认选择", (id) => {
+    if (id.startsWith("ancient|")) return openAncientCampfireBattle(id);
     if (id === "hidden_boss") {
       if (!resumeHiddenBossAtCampfire(campaign) || !beginHiddenBossChallenge(campaign)) return false;
       beginBattle();
@@ -6971,16 +7270,8 @@ function renderAdventureEvent() {
     choices.push(decisionChoice("sea_stay", "留在这里", ""));
     choices.push(decisionChoice("sea_home", "回到故乡", ""));
   } else if (record.eventId === "old_scroll_2") {
-    if (record.data.awaitingRecipient) {
-      for (const id of campaign.partyIds) {
-        const character = partyPresentation(id);
-        choices.push(decisionChoice(`scroll_recipient|${id}`, character?.name ?? id, ""));
-      }
-    } else {
-      choices.push(decisionChoice("scroll_mountain", "前往妙蛙山", ""));
-      choices.push(decisionChoice("scroll_not_yet", "时候未到", ""));
-      choices.push(decisionChoice("scroll_never", "不想再看到你这个老头了啦", ""));
-    }
+    choices.push(decisionChoice("scroll_mountain", "前往妙蛙山", "获得月光宝盒。", ownsPartyTreasure(campaign, "moonlight_box")));
+    choices.push(decisionChoice("scroll_not_yet", "离开妙蛙山", "获得 15 精华。"));
   } else if (record.eventId === "coffee_shop") {
     choices.push(decisionChoice("coffee_leave", "喝杯咖啡就离开吧", ""));
     choices.push(decisionChoice("coffee_help", "偶尔来这帮忙似乎也不错", ""));
@@ -6991,11 +7282,11 @@ function renderAdventureEvent() {
     choices.push(decisionChoice("anteiku_arima", "迎战白色死神", ""));
     choices.push(decisionChoice("anteiku_weapon", "一部分被做成武器", ""));
   } else if (record.eventId === "big_rock") {
-    choices.push(decisionChoice("rock_bypass", "绕路而行", ""));
-    choices.push(decisionChoice("rock_move", "尝试搬动", ""));
+    choices.push(decisionChoice("rock_move", "尝试搬动", "额外获得 5 精华。"));
+    choices.push(decisionChoice("rock_bypass", "绕路而行", "获得 2 精华。"));
   } else if (record.eventId === "giant_rock_2") {
-    choices.push(decisionChoice("rock_avoid_again", "好奇心害死猫，反正咱也搬不动", ""));
-    choices.push(decisionChoice("rock_fight", "相见即是缘，再搬搬看吧", ""));
+    choices.push(decisionChoice("rock_fight", "相见即是缘，再搬搬看吧", "额外获得 5 精华。"));
+    choices.push(decisionChoice("rock_avoid_again", "好奇心害死猫，反正咱也搬不动", "获得 2 精华。"));
   } else if (record.eventId === "death_note") {
     choices.push(decisionChoice("death_light", "走向光明", "后续 5 场战斗无精华；本关精英入场 HP -20%，Boss -10%。"));
     choices.push(decisionChoice("death_temptation", "死神诱惑", "收起笔记，开启死亡笔记（2）。"));
@@ -7040,6 +7331,20 @@ function renderAdventureEvent() {
   $("#decision-copy").classList.toggle("sea-offer-preview", record.eventId === "sea_beyond");
   renderDecisionScreen(record.name, eventDescription, choices, "确认选择", (id) => resolveVisibleEvent(id === "__confirm__" ? null : id),
     "ACT 01 · ADVENTURE", record.image, { autoConfirmChoiceIds: record.eventId === "kings_treasury" ? ["treasury_steal"] : [] });
+}
+
+function ancientCampfireChoices() {
+  return Object.entries(ANCIENT_CHALLENGES).flatMap(([id, rule]) => {
+    if (canStartAncientChallenge(campaign, id)) return [decisionChoice(`ancient|${id}`, `挑战${rule.name}`, "全队满血入场。挑战失败会恢复战前 HP，旅途继续。")];
+    if (campaign.ancientChallenges?.[id]?.failed) return [decisionChoice(`ancient-failed|${id}`, `${rule.name} · 已挑战失败`, "本局无法再次挑战。", true)];
+    return [];
+  });
+}
+
+function openAncientCampfireBattle(id) {
+  if (!beginAncientChallenge(campaign, id.split("|")[1])) return false;
+  beginBattle();
+  return true;
 }
 
 function renderCampaignEvent() {
@@ -7286,6 +7591,7 @@ function initializeGame() {
           else renderEnding();
         };
         if (campaign.pendingMakimaReward) return renderMakimaReward(resumeSettlement);
+        if (campaign.pendingGiantHomeReward) return renderGiantHomeReward(resumeSettlement);
         if (campaign.pendingEightGatesReward) return renderEightGatesReward(resumeSettlement);
         if (campaign.pendingApocalypseReward) return renderApocalypseReward(resumeSettlement);
         if (getFateReward(campaign)) return renderFateReward(resumeSettlement);

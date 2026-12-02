@@ -178,7 +178,7 @@ test("Yoru victory recruits Gun Devil as a formal third member", () => {
   assert.equal(campaign.partyIds.length, 3);
   assert.deepEqual([campaign.partyStates["gun-devil-ally"].maxHp, campaign.partyStates["gun-devil-ally"].atk], [3300, 600]);
   assert.equal(recruitPartyMember(campaign, "gun-devil-ally", "again"), false);
-  assert.equal(RECRUIT_CHARACTERS.length, 2);
+  assert.ok(RECRUIT_CHARACTERS.some((unit) => unit.id === "mahoraga-ally"));
 });
 
 test("three formal allies receive one stat point each and an elite duo gives two unit drops", () => {

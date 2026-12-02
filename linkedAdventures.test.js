@@ -87,9 +87,9 @@ test("series chapters respect choices, stage exclusions, permanent exclusions, s
   assert.equal(getAvailableAdventureEventIds(scroll, 11, [scroll], 2).includes("old_scroll_2"), true);
   const second = createAdventureEventResult(scroll, "scroll-c", "old_scroll_2", () => 0, [scroll], 2);
   assert.equal(second.name, "老头的卷轴");
-  resolveAdventureEvent(scroll, "scroll-c", "scroll_not_yet");
+  assert.equal(resolveAdventureEvent(scroll, "scroll-c", "scroll_not_yet").result.essenceGain, 15);
   assert.equal(getAvailableAdventureEventIds(scroll, 11, [scroll], 2).includes("old_scroll_2"), false);
-  assert.equal(getAvailableAdventureEventIds(scroll, 23, [scroll], 3).includes("old_scroll_2"), true);
+  assert.equal(getAvailableAdventureEventIds(scroll, 23, [scroll], 3).includes("old_scroll_2"), false);
 });
 
 test("stage-one help and rock choices add 10 percentage points to eligible later-chapter draws", () => {
@@ -152,21 +152,27 @@ test("Sea sequel uses actual previous gains and its other choice raises each par
   const repeated = resolveAdventureEvent(a, "sea-extra", "sea_stay");
   assert.deepEqual(repeated.result.gains, [{ stat: "spd", amount: 50 }, { stat: "def", amount: 40 }]);
   assert.equal(a.spd, naruto.spd + 50);
-  assert.equal(a.def, naruto.def + 40);
-  assert.equal(a.currentHp, hp);
-  assert.equal(a.maxHp, maxHp, "the second chapter does not charge max HP again");
+  const fluid = a.permanentEffects.find((effect) => effect.id === "giant_spinal_fluid");
+  assert.equal(a.def, naruto.def + 40 + fluid.def);
+  assert.equal(a.currentHp, hp + fluid.maxHp);
+  assert.equal(a.maxHp, maxHp + fluid.maxHp);
+  assert.equal(repeated.result.essenceGain, 5);
   assert.equal(resolveAdventureEvent(a, "sea-extra", "sea_stay"), false);
 
   const shared = eventCampaign("sea_beyond_2", { sea: { chapter1Completed: true, rewards: [{ stat: "atk", amount: 30 }] } });
   const sharedBefore = shared.partyIds.map((id) => ({ atk: shared.partyStates[id].atk, maxHp: shared.partyStates[id].maxHp }));
   assert.ok(resolveCampaignEvent(shared, "sea_stay"));
+  const sharedFluid = shared.runCharacterState.permanentEffects.find((effect) => effect.id === "giant_spinal_fluid");
   assert.deepEqual(shared.partyIds.map((id) => ({ atk: shared.partyStates[id].atk, maxHp: shared.partyStates[id].maxHp })),
-    sharedBefore.map(({ atk, maxHp }, index) => ({ atk: atk + (index === 0 ? 30 : 0), maxHp })));
+    sharedBefore.map(({ atk, maxHp }, index) => ({ atk: atk + (index === 0 ? 30 + (sharedFluid.atk ?? 0) : 0), maxHp: maxHp + (index === 0 ? sharedFluid.maxHp : 0) })));
 
   const c = eventCampaign("sea_beyond_2", { sea: { chapter1Completed: true, rewards: [{ stat: "atk", amount: 30 }] } });
   const before = c.partyIds.map((id) => c.partyStates[id].maxHp);
   assert.ok(resolveCampaignEvent(c, "sea_home"));
-  assert.deepEqual(c.partyIds.map((id) => c.partyStates[id].maxHp), before.map((hpValue) => hpValue + Math.floor(hpValue * .1)));
+  const homeFluid = c.runCharacterState.permanentEffects.find((effect) => effect.id === "giant_spinal_fluid");
+  assert.deepEqual(c.partyIds.map((id) => c.partyStates[id].maxHp),
+    before.map((hpValue, index) => hpValue + Math.floor(hpValue * .1) + (index === 0 ? homeFluid.maxHp : 0)));
+  assert.equal(c.essence, 10);
   assert.equal(resolveCampaignEvent(c, "sea_home"), false);
 });
 
@@ -194,14 +200,14 @@ test("Sea exchange and sequel stay reward the selected partner only", () => {
   assert.equal(resolveCampaignEvent(campaign, "sea_stay"), false);
 });
 
-test("old scroll sequel requires a recipient and grants only their current learned active level sum", () => {
+test("old scroll sequel awards the Moonlight Box once without increasing either member's speed", () => {
   const c = eventCampaign("old_scroll_2", { scroll: { chapter1Completed: true } }, "naruto", "eren",
     (campaign) => { campaign.partyStates.eren.skillLevels["eren-free-will"] = 4; });
   const mainSpd = c.partyStates.naruto.spd;
   const partnerSpd = c.partyStates.eren.spd;
-  assert.equal(resolveCampaignEvent(c, "scroll_mountain").result.continued, true);
-  assert.equal(resolveCampaignEvent(c, "scroll_recipient|eren").result.spdGain, 40);
-  assert.equal(c.partyStates.eren.spd, partnerSpd + 40);
+  assert.equal(resolveCampaignEvent(c, "scroll_mountain").result.treasureId, "moonlight_box");
+  assert.equal(c.runCharacterState.permanentEffects.filter((effect) => effect.id === "moonlight_box").length, 1);
+  assert.equal(c.partyStates.eren.spd, partnerSpd);
   assert.equal(c.partyStates.naruto.spd, mainSpd);
   assert.equal(resolveCampaignEvent(c, "scroll_recipient|eren"), false);
 });

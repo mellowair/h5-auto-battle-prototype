@@ -1,3 +1,4 @@
+import { ANCIENT_UNITS, RUMBLING_PORTAL, reduceForTreasures } from "./ancientChallenges.js";
 import { CHARACTER_DATA, COMBAT_RULES, STAGE_THREE_MINIONS } from "./characters.js";
 import { evaluatePassive, getTreasureCombatModifiers, hasStoneMask } from "./progression.js";
 import { GIANT_SPINAL_FLUID, GUN_DEVIL_FRAGMENT, SKILL_DATA, TREASURE_DATA } from "./skills.js";
@@ -115,7 +116,8 @@ export function initializeBattle(config = CHARACTER_DATA, options = {}) {
     hiddenBoss: characters.some((unit) => unit.id === GUN_DEVIL.id)
       ? { phase: 1, phaseStartedRound: 1, convertedPartnerId: null,
         localTestYoruHp: characters.find((unit) => unit.id === GUN_DEVIL.id)?.localTestYoruHp ?? null,
-        stageScale: characters.find((unit) => unit.id === GUN_DEVIL.id)?.hiddenBossScale ?? 1 } : null,
+        stageScale: characters.find((unit) => unit.id === GUN_DEVIL.id)?.hiddenBossScale ?? 1,
+        fragmentCount: characters.find((unit) => unit.id === GUN_DEVIL.id)?.challengeFragmentCount ?? 0 } : null,
     random: Math.random,
   };
   const fallingDevil = characters.find((unit) => unit.id === "falling-devil" && unit.team === "enemy");
@@ -126,11 +128,57 @@ export function initializeBattle(config = CHARACTER_DATA, options = {}) {
   return state;
 }
 
+const TIMED_STACK_DURATION = { burn: 7, poison: 3 };
+const BLEED_DURATION_ROUNDS = 5;
+
+function addTimedStacks(state, target, effect, stacks, source = null) {
+  if (!canReceiveDebuff(target) || !stacks) return;
+  (target[`${effect}Batches`] ??= []).push({
+    stacks, expiresAt: state.round + TIMED_STACK_DURATION[effect], source,
+  });
+  target[`${effect}Stacks`] = (target[`${effect}Stacks`] ?? 0) + stacks;
+  if (source === "night-guy") target.nightGuyBurnStacks = (target.nightGuyBurnStacks ?? 0) + stacks;
+}
+
+function expireTimedStacks(state, target, events) {
+  for (const effect of Object.keys(TIMED_STACK_DURATION)) {
+    const key = `${effect}Batches`;
+    if (!target[key]?.length) continue;
+    const active = target[key].filter((batch) => state.round < batch.expiresAt);
+    if (active.length === target[key].length) continue;
+    target[key] = active;
+    target[`${effect}Stacks`] = active.reduce((total, batch) => total + batch.stacks, 0);
+    if (effect === "burn") target.nightGuyBurnStacks = active.filter((batch) => batch.source === "night-guy")
+      .reduce((total, batch) => total + batch.stacks, 0);
+    events.push({ type: "timed-stack-expire", targetId: target.id, round: state.round, effect,
+      stacks: target[`${effect}Stacks`], nightGuyBurnStacks: target.nightGuyBurnStacks });
+  }
+}
+
 function canReceiveDebuff(target) { return target?.id !== "darkness-devil"; }
+
+function hasActiveDebuff(state, target) {
+  if (!canReceiveDebuff(target)) return false;
+  const { round } = state;
+  return target.bleedBatches?.some((batch) => round - batch.appliedRound < BLEED_DURATION_ROUNDS) ||
+    target.burnStacks > 0 || target.poisonStacks > 0 || target.gravityStacks > 0 ||
+    target.bulletHoleStacks > 0 || target.blackFlashHits > 0 || target.suffocating ||
+    target.stageFourHealReduced || target.stunNextAction || target.ancientStunActions > 0 ||
+    target.tojiRestPending || target.tojiResting || target.heavenlyRestPending ||
+    (target.weaknessRound > 0 && target.weaknessRound === round) ||
+    (target.frozenThroughRound > 0 && target.frozenThroughRound >= round) ||
+    (target.silencedThroughRound > 0 && target.silencedThroughRound >= round) ||
+    (target.gojoVulnerableUntilRound > 0 && target.gojoVulnerableUntilRound >= round) ||
+    (target.warhammerVulnerableUntilRound > 0 && target.warhammerVulnerableUntilRound >= round) ||
+    (target.undyingUsed && target.undyingActionHealUntilRound >= round) ||
+    state.bombs.some((bomb) => bomb.targetId === target.id);
+}
 
 function enforceDebuffImmunity(target) {
   if (canReceiveDebuff(target)) return;
   target.bleedBatches = [];
+  target.burnBatches = [];
+  target.poisonBatches = [];
   for (const field of ["bleedStacks", "gunDevilBleedStacks", "burnStacks", "nightGuyBurnStacks",
     "poisonStacks", "bulletHoleStacks", "gravityStacks", "gravityHealProgress"])
     target[field] = 0;
@@ -155,7 +203,7 @@ function applyBleed(state, source, target, stacks, sourceKind = null) {
 
 function expireBleed(state, target) {
   const batches = target.bleedBatches ?? [];
-  target.bleedBatches = batches.filter((entry) => state.round - entry.appliedRound < 5);
+  target.bleedBatches = batches.filter((entry) => state.round - entry.appliedRound < BLEED_DURATION_ROUNDS);
   target.bleedStacks = target.bleedBatches.reduce((total, entry) => total + entry.stacks, 0);
   target.gunDevilBleedStacks = target.bleedBatches.filter((entry) => entry.sourceKind === "gun-devil-ally")
     .reduce((total, entry) => total + entry.stacks, 0);
@@ -248,7 +296,7 @@ function healTangCompassionFromDamage(state, attacker, actualDamage) {
 }
 
 function combatAttack(character) {
-  const multiplier = Math.max(0, 1 - (character.poisonStacks ?? 0) * .02 + (character.suffocating ? .30 : 0));
+  const multiplier = Math.max(0, 1 - (character.poisonStacks ?? 0) * .03 + (character.suffocating ? .30 : 0));
   return Math.max(0, Math.floor(character.atk * multiplier));
 }
 
@@ -256,7 +304,8 @@ function combatDefense(character, round) {
   const defense = character.def
     + ((character.defenseBuffUntilRound ?? -1) >= round ? character.defenseBuff ?? 0 : 0)
     + ((character.wukongDefenseBuffUntilRound ?? -1) >= round ? character.wukongDefenseBuff ?? 0 : 0);
-  return Math.floor(defense * Math.max(0, 1 - (character.poisonStacks ?? 0) * .02 - (character.suffocating ? .60 : 0)));
+  return Math.floor(defense * Math.max(0, 1 - (character.poisonStacks ?? 0) * .03 - (character.suffocating ? .60 : 0)) *
+    Math.pow(.95, character.blackFlashHits ?? 0));
 }
 
 export function getDodgeChance(character) {
@@ -306,6 +355,7 @@ function consumeQuinqueGuard(target, damage, random = Math.random) {
 function applyTrialDamage(state, target, requested, kind = "attack", quinqueChecked = false) {
   let amount = Math.max(0, Math.floor(requested));
   if (!amount || !target.alive) return { dealt: 0 };
+  if (sukunaDomainActive(state, target)) return { dealt: 0, damageAdjusted: true, domainImmune: true };
   if ((target.chakraClones ?? 0) > 10) amount = Math.floor(amount * .85);
   const makimaGuarded = target.id === "makima" && state.characters.some((unit) => unit.stageThreeMinion && unit.alive);
   if (makimaGuarded)
@@ -412,6 +462,18 @@ function applyTrialDamage(state, target, requested, kind = "attack", quinqueChec
       currentHp: target.currentHp, maxHp: target.maxHp, atk: target.atk, def: target.def, spd: target.spd });
   }
   const actualHpLoss = before - target.currentHp;
+  if (actualHpLoss > 0 && isMahoraga(target) && kind !== "eight-sword") {
+    const hits = state.mahoragaHits ??= [];
+    hits.push({ target, damage: actualHpLoss });
+  }
+  if (actualHpLoss > 0 && target.id === "sukuna" && target.currentHp > 0 &&
+      !target.sukunaDomainUsed && target.currentHp <= target.maxHp * .7) {
+    target.sukunaDomainUsed = true;
+    target.sukunaDomainUntil = state.round + 1;
+    target.sukunaDomainAttackBonus = SKILL_DATA["sukuna-hidden-passive"].levels[1].domainAttackBonus;
+    target.atk += target.sukunaDomainAttackBonus;
+    (state.ancientDomainEvents ??= []).push(target);
+  }
   if (target.suffocating && actualHpLoss > 0) {
     target.maxHp = Math.max(1, target.maxHp - actualHpLoss);
     target.hp = target.maxHp;
@@ -536,11 +598,229 @@ function resolveApocalypseSword(state) {
   }
 }
 
+function livingUnit(unit) { return unit.alive && unit.currentHp > 0; }
+function isMahoraga(unit) { return ["mahoraga", "mahoraga-ally"].includes(unit.id); }
+function sukunaDomainActive(state, unit) {
+  return unit.id === "sukuna" && unit.sukunaDomainUntil != null && state.round <= unit.sukunaDomainUntil;
+}
+
+function ancientStrike(state, source, target, base, { trueDamage = true, ignoreDef = 0, kind = "attached", stun = 0 } = {}) {
+  if (!livingUnit(target) || (trueDamage && target.team === source.team)) return null;
+  const immune = sukunaDomainActive(state, target);
+  const requested = immune ? 0 : trueDamage ? base : calculateDamage({ atk: base },
+    { def: combatDefense(target, state.round) * (1 - ignoreDef) });
+  const shieldAbsorbed = Math.min(requested, target.shieldHp ?? 0);
+  target.shieldHp = (target.shieldHp ?? 0) - shieldAbsorbed;
+  const before = target.currentHp;
+  applyTrialDamage(state, target, requested - shieldAbsorbed, kind);
+  const targetDied = handleDeath(target);
+  if (stun && !targetDied && canReceiveDebuff(target))
+    target.ancientStunActions = Math.max(target.ancientStunActions ?? 0, stun);
+  return { targetId: target.id, actualDamage: Math.max(0, before - target.currentHp),
+    targetHp: target.currentHp, targetMaxHp: target.maxHp, targetShield: target.shieldHp, targetDied };
+}
+
+function emitAncient(state, type, actor, fields = {}) {
+  state.eventSink?.push({ type, round: state.round, attackerId: actor.id, ...fields });
+}
+
+function summonAncientUnit(state, boss, template, overrides = {}) {
+  const unit = initializeBattle([{ ...template, ...overrides }]).characters[0];
+  unit.summonerId = boss.id;
+  unit.ancientSpawnRound = Math.max(1, state.round);
+  state.characters.push(unit);
+  emitAncient(state, "summon", boss, { summonerId: boss.id, skillName: boss.id === "sukuna" ? "召唤魔虚罗" : "艾尔迪亚人的召唤",
+    character: { ...unit } });
+  return unit;
+}
+
+function startsRumbling(state, hits) {
+  if (state.ymirRumblingStarted || !hits.length) return false;
+  state.ymirRumblingStarted = true;
+  return true;
+}
+
+function livingRumblingCount(state, boss) {
+  return state.characters.filter((unit) => unit.rumblingTitan && unit.team === boss.team && livingUnit(unit)).length;
+}
+
+function summonRumbling(state, boss, quantity) {
+  const titan = ANCIENT_UNITS["rumbling-titan"];
+  for (let i = 0; i < quantity && livingUnit(boss); i += 1) {
+    if (livingRumblingCount(state, boss) >= 3) {
+      const hits = state.characters.filter((unit) => unit.team !== boss.team && livingUnit(unit))
+        .map((target) => ancientStrike(state, boss, target, 2000));
+      emitAncient(state, "ancient-impact", boss, { label: "地鸣溢出", hits,
+        rumblingStarted: startsRumbling(state, hits) });
+      continue;
+    }
+    state.nextRumblingId = (state.nextRumblingId ?? 0) + 1;
+    summonAncientUnit(state, boss, titan, {
+      id: `rumbling-titan-${state.nextRumblingId}`, rumblingTitan: true, summonAuraAsset: RUMBLING_PORTAL,
+      def: reduceForTreasures(titan.def, boss.challengeFluidCount ?? 0, 7),
+    });
+  }
+}
+
+function resolveMahoragaHits(state) {
+  const hits = (state.mahoragaHits ?? []).splice(0);
+  for (const { target, damage } of hits) {
+    if (!livingUnit(target)) continue;
+    const enemy = target.team === "enemy";
+    const growth = enemy ? 500 : 300;
+    if ((target.mahoragaGrowth ?? 0) < (enemy ? 8 : 6)) {
+      target.mahoragaGrowth = (target.mahoragaGrowth ?? 0) + 1;
+      target.def += enemy ? 50 : 30;
+      target.hp = target.maxHp += growth;
+      applyBattleHeal(target, growth);
+      emitAncient(state, "ancient-growth", target, { targetHp: target.currentHp, targetMaxHp: target.maxHp, def: target.def });
+    }
+    const threshold = enemy ? 3000 : 1500;
+    target.mahoragaDamage = (target.mahoragaDamage ?? 0) + damage;
+    while (target.mahoragaDamage >= threshold) {
+      const victims = state.characters.filter((unit) => unit !== target && livingUnit(unit));
+      if (!victims.length) break;
+      target.mahoragaDamage -= threshold;
+      const share = Math.floor(threshold / victims.length);
+      const strikes = victims.map((victim, index) => ancientStrike(state, target, victim,
+        share + Number(index < threshold % victims.length), { trueDamage: false, ignoreDef: enemy ? .3 : .1, kind: "eight-sword" }));
+      emitAncient(state, "ancient-impact", target, { label: "八握剑", projectileAsset: target.slashAsset, hits: strikes });
+    }
+  }
+}
+
+function resolveAncientTransitions(state) {
+  resolveMahoragaHits(state);
+  for (const titan of state.characters.filter((unit) => unit.rumblingTitan && !livingUnit(unit) && !unit.rumblingDeathHandled)) {
+    titan.rumblingDeathHandled = true;
+    if (!titan.rumblingStamped) {
+      const targets = state.characters.filter((unit) => unit.team !== titan.team && livingUnit(unit) && canReceiveDebuff(unit));
+      for (const target of targets) target.ancientStunActions = Math.max(target.ancientStunActions ?? 0, 1);
+      emitAncient(state, "ancient-impact", titan, { label: "地鸣巨人倒地：敌方全体眩晕", hits: [] });
+    }
+    const founder = state.characters.find((unit) => unit.id === "ymir" && unit.founderActive && livingUnit(unit));
+    if (founder) {
+      const amount = Math.min(400, founder.currentHp);
+      founder.currentHp -= amount;
+      const targetDied = handleDeath(founder);
+      emitAncient(state, "ancient-impact", titan, { label: "始祖尤弥尔失去 400 HP",
+        hits: [{ targetId: founder.id, actualDamage: amount, targetHp: founder.currentHp, targetMaxHp: founder.maxHp,
+          targetShield: founder.shieldHp ?? 0, targetDied }] });
+    }
+  }
+  const ymir = state.characters.find((unit) => unit.id === "ymir");
+  if (ymir && !livingUnit(ymir) && !ymir.founderActive && state.characters.some((unit) => unit.team === "ally" && livingUnit(unit))) {
+    const form = initializeBattle([{ ...ANCIENT_UNITS["founder-ymir"], id: "ymir" }]).characters[0];
+    Object.assign(ymir, form, { founderActive: true, ancientPhaseRound: state.round, ancientOpened: true });
+    emitAncient(state, "ancient-form", ymir, { character: { ...ymir } });
+    summonRumbling(state, ymir, Math.max(0, 3 - livingRumblingCount(state, ymir)));
+  }
+  const sukuna = state.characters.find((unit) => unit.id === "sukuna" && livingUnit(unit));
+  if (sukuna && !sukuna.mahoragaSummoned && sukuna.currentHp <= sukuna.maxHp * .5) {
+    sukuna.mahoragaSummoned = true;
+    summonAncientUnit(state, sukuna, ANCIENT_UNITS.mahoraga);
+  }
+  for (const wearer of state.characters.filter((unit) => !livingUnit(unit) && !unit.giantHomeUsed &&
+    unit.extraPassiveSkillIds?.includes("giant-home") && !unit.spinalSwordConverted && !unit.absorbedByBottle)) {
+    wearer.giantHomeUsed = true;
+    wearer.giantHome = true;
+    wearer.ancientSpawnRound = state.round + 1;
+    wearer.currentHp = wearer.maxHp;
+    wearer.alive = true;
+    wearer.skills = [];
+    wearer.skill = null;
+    wearer.passiveSkillId = null;
+    wearer.extraPassiveSkillIds = [];
+    wearer.normalPassiveId = null;
+    wearer.apocalypseKnightLevel = null;
+    wearer.gojoDomainUntilRound = 0;
+    wearer.jinchurikiActive = false;
+    wearer.chakraClones = 0;
+    wearer.pathsImmuneRemaining = 0;
+    const titan = ANCIENT_UNITS["rumbling-titan"];
+    Object.assign(wearer, { asset: titan.asset, visualId: titan.visualId, animations: titan.animations });
+    emitAncient(state, "ancient-form", wearer, { character: { ...wearer } });
+  }
+}
+
+function advanceAncientChallenge(state) {
+  const ymir = state.characters.find((unit) => unit.id === "ymir" && livingUnit(unit));
+  if (ymir && !ymir.ancientOpened) {
+    ymir.ancientOpened = true;
+    ymir.ancientPhaseRound = 1;
+    summonRumbling(state, ymir, 1);
+  } else if (ymir && state.round > ymir.ancientPhaseRound && (state.round - ymir.ancientPhaseRound) % 4 === 0)
+    summonRumbling(state, ymir, ymir.founderActive ? 2 : 1);
+
+  if (ymir?.founderGrab && state.round >= ymir.founderGrab.resolveRound) {
+    const grab = ymir.founderGrab;
+    ymir.founderGrab = null;
+    ymir.founderNextGrabRound = state.round + 1;
+    const victim = state.characters.find((unit) => unit.id === grab.targetId);
+    let hits = [];
+    if (grab.hits < 4) {
+      if (victim && livingUnit(victim)) {
+        const amount = victim.currentHp;
+        victim.currentHp = 0;
+        handleDeath(victim);
+        hits.push({ targetId: victim.id, actualDamage: amount, targetHp: 0, targetMaxHp: victim.maxHp, targetDied: true });
+      }
+      hits.push(...state.characters.filter((unit) => unit.team !== ymir.team && livingUnit(unit))
+        .map((unit) => ancientStrike(state, ymir, unit, 1000)));
+    } else if (victim && livingUnit(victim)) {
+      const titans = livingRumblingCount(state, ymir);
+      if (titans) hits = [ancientStrike(state, ymir, victim, titans * combatAttack(ymir), { trueDamage: false })];
+    }
+    emitAncient(state, "ancient-impact", ymir, { label: grab.hits < 4 ? "始祖处决" : "处决中断", animation: "impact", hits });
+  }
+  const sukuna = state.characters.find((unit) => unit.id === "sukuna" && livingUnit(unit));
+  if (sukuna?.sukunaDomainUntil != null && !sukunaDomainActive(state, sukuna)) {
+    sukuna.sukunaDomainUntil = null;
+    sukuna.atk -= sukuna.sukunaDomainAttackBonus ?? 0;
+    sukuna.sukunaDomainAttackBonus = 0;
+    emitAncient(state, "ancient-domain", sukuna, { active: false, effectiveAtk: sukuna.atk });
+  }
+}
+
+function advanceRumblingUnit(state, unit) {
+  if (!unit.rumblingTitan && !unit.giantHome) return false;
+  if (unit.rumblingStamped) return true;
+  const age = state.round - unit.ancientSpawnRound + 1;
+  if (age < 1 || unit.ancientLastAdvanceRound === state.round) return true;
+  unit.ancientLastAdvanceRound = state.round;
+  const steps = unit.rumblingTitan ? (unit.rumblingAdvanceCount ?? 0) + 1 : age;
+  if (unit.rumblingTitan) unit.rumblingAdvanceCount = steps;
+  emitAncient(state, "ancient-advance", unit, { age: steps });
+  const stompRound = unit.rumblingTitan ? SKILL_DATA["rumbling-forward"].levels[1].stompRound : 5;
+  if (steps >= stompRound) {
+    unit.rumblingStamped = true;
+    const hits = state.characters.filter((target) => target.team !== unit.team && livingUnit(target))
+      .map((target) => ancientStrike(state, unit, target, unit.giantHome ? combatAttack(unit) : 1000, { stun: 1 }));
+    emitAncient(state, "ancient-impact", unit, { label: "践踏", hits,
+      rumblingStarted: Boolean(unit.rumblingTitan && startsRumbling(state, hits)) });
+    if (unit.rumblingTitan) {
+      unit.rumblingDeathHandled = true;
+      unit.alive = false;
+      unit.currentHp = 0;
+      emitAncient(state, "ancient-leave", unit, { label: "地鸣巨人离场" });
+    }
+  }
+  return true;
+}
+
 export function isBattleOver(state) {
   if (state.forcedOutcome) return state.forcedOutcome;
+  for (const boss of (state.ancientDomainEvents ?? []).splice(0))
+    emitAncient(state, "ancient-domain", boss, { active: true, effectiveAtk: boss.atk });
+  for (const unit of (state.mahoragaHeals ?? []).splice(0))
+    emitAncient(state, "ancient-growth", unit, { targetHp: unit.currentHp, targetMaxHp: unit.maxHp, def: unit.def });
+  resolveAncientTransitions(state);
   resolveApocalypseSword(state);
   const livingTeams = new Set(state.characters.filter((c) => c.alive && c.currentHp > 0).map((c) => c.team));
   if (!livingTeams.has("ally")) return "defeat";
+  if (livingTeams.has("enemy") && !state.bombs.length && state.characters.filter(livingUnit).every((unit) =>
+    (isMahoraga(unit) || (unit.giantHome && unit.rumblingStamped)) &&
+    !unit.bleedStacks && !unit.burnStacks && !unit.poisonStacks && !unit.delayedDamage?.length)) return "defeat";
   if (state.hiddenBoss) {
     if (state.hiddenBoss.phase === 2) {
       return state.characters.find((unit) => unit.id === YORU.id)?.alive ? null : "victory";
@@ -560,6 +840,8 @@ export function isBattleOver(state) {
     const absorbed = Object.fromEntries(["maxHp", "atk", "def", "spd"].map((stat) =>
       [stat, Math.floor((partner?.[stat] ?? 0) * .7)]));
     for (const stat of ["maxHp", "atk", "def", "spd"]) yoru[stat] += absorbed[stat];
+    yoru.maxHp = reduceForTreasures(yoru.maxHp, state.hiddenBoss.fragmentCount, 5, 1);
+    if (state.hiddenBoss.fragmentCount) yoru.entryPanelStats.maxHp = yoru.maxHp;
     yoru.hp = yoru.maxHp;
     yoru.currentHp = yoru.maxHp;
     if (state.hiddenBoss.localTestYoruHp === 1) {
@@ -1160,11 +1442,19 @@ export function executeAttack(state, attacker, target, random = Math.random, att
     + (attacker.passiveSkillId === "kaneki-one-eye" && attacker.passiveLevel >= 2 ? SKILL_DATA["kaneki-one-eye"].levels[2].critDamageBonus : 0)
     + (attacker.passiveSkillId === "kaneki-one-eye-king" && state.round <= attacker.oneEyeKingUntilRound ? .4 : 0)
     + (attacker.reactiveCritDamageBonus ?? 0);
-  let damage = dodged ? 0 : calculateDamage({ ...attacker, atk: skillAttackPower },
+  const sukunaInDomain = sukunaDomainActive(state, attacker);
+  const sukunaDomainAttack = skill?.id === "sukuna-open" && sukunaInDomain;
+  let damage = dodged ? 0 : sukunaDomainAttack ? Math.floor(currentAtk * skillMultiplier)
+    : calculateDamage({ ...attacker, atk: skillAttackPower },
     { ...target, def: skill?.ignoreDefenseFromOwnDef ? Math.max(0, targetEffectiveDef - ignoredDef)
       : targetEffectiveDef * (1 - (attacker.stageThreeKind === "arima" && (attacker.arimaHits?.[target.id] ?? 0) >= 3 ? .8
         : Math.max(guyDefenseIgnore, skill?.ignoreDefenseFraction ?? 0))) },
     skillMultiplier * (critical ? critMultiplier : 1));
+  if (damage > 0 && sukunaInDomain && attacker.team !== target.team && hasActiveDebuff(state, target))
+    damage = Math.floor(damage * SKILL_DATA["sukuna-hidden-passive"].levels[1].domainDebuffDamageMultiplier);
+  if (attacker.id === "gojo" && target.id === "sukuna") damage *= 2;
+  if (target.id === "mahoraga" && skill) damage = Math.floor(damage * (1 - .1 * (target.mahoragaAdaptation?.[attacker.id] ?? 0)));
+  if (sukunaDomainActive(state, target)) damage = 0;
   if (attackOptions.borosSecondary) damage = Math.floor(damage * .4);
   if (target.passiveSkillId === "gojo-infinity" && isNormalAttack) damage = Math.floor(damage * .4);
   if (damage > 0 && (target.gojoVulnerableUntilRound ?? 0) > 0 &&
@@ -1251,28 +1541,48 @@ export function executeAttack(state, attacker, target, random = Math.random, att
     }
   }
   let died = !dodged && handleDeath(target);
+  if (target.founderGrab && !dodged) target.founderGrab.hits += 1;
+  if (target.id === "mahoraga" && actualDamage > 0 && skill && !died) {
+    target.mahoragaAdaptation ??= Object.create(null);
+    target.mahoragaAdaptation[attacker.id] = Math.min(5, (target.mahoragaAdaptation[attacker.id] ?? 0) + 1);
+  }
+  let blackFlash = false;
+  if (attacker.id === "sukuna" && isNormalAttack) {
+    attacker.sukunaNormals = (attacker.sukunaNormals ?? 0) + 1;
+    blackFlash = attacker.sukunaNormals % 2 === 0 && !dodged && !sukunaDomainActive(state, target);
+    if (blackFlash && canReceiveDebuff(target)) target.blackFlashHits = (target.blackFlashHits ?? 0) + 1;
+  }
+  if (attacker.id === "sukuna" && actualDamage > 0) {
+    if (blackFlash) healedAmount += applyBattleHeal(attacker, actualDamage * .4);
+    const mahoraga = state.characters.find((unit) => unit.id === "mahoraga" && livingUnit(unit));
+    if (mahoraga) {
+      const healed = applyBattleHeal(mahoraga, actualDamage * .1);
+      if (healed) (state.mahoragaHeals ??= []).push(mahoraga);
+    }
+  }
   const bulletHoleStacks = attacker.id === GUN_DEVIL.id && isNormalAttack && !dodged && !died
     ? (target.bulletHoleStacks = (target.bulletHoleStacks ?? 0) + 1) : null;
   const burnStacksBefore = target.burnStacks ?? 0;
+  if (skill?.id === "sukuna-open" && !dodged && !died)
+    addTimedStacks(state, target, "burn", sukunaDomainAttack ? 3 : 1);
   const bleedStacksBefore = target.bleedStacks ?? 0;
   if (attacker.id === "gun-devil-ally" && isNormalAttack && !dodged && !died && target.team !== attacker.team) {
     applyBleed(state, attacker, target, 1, "gun-devil-ally");
   }
   if (canReceiveDebuff(target) && actualDamage > 0 && attacker.trialPassive === "jogo" && target.team !== attacker.team)
-    target.burnStacks = (target.burnStacks ?? 0) + 5;
+    addTimedStacks(state, target, "burn", 5);
   if (actualDamage > 0 && attacker.oniHammer && target.team !== attacker.team) applyBleed(state, attacker, target, 1, "oni-hammer");
   if (canReceiveDebuff(target) && !dodged && !died && attacker.id === "might-guy" && attacker.nightGuyActive && target.team !== attacker.team) {
-    target.burnStacks = (target.burnStacks ?? 0) + 1;
-    target.nightGuyBurnStacks = (target.nightGuyBurnStacks ?? 0) + 1;
+    addTimedStacks(state, target, "burn", 1, "night-guy");
   }
   if (actualDamage > 0 && attacker.trialPassive === "heracles" && !skill && target.team !== attacker.team)
     applyBleed(state, attacker, target, 1, "heracles");
   if (canReceiveDebuff(target) && actualDamage > 0 && attacker.stageThreeKind === "burn") {
-    target.burnStacks = (target.burnStacks ?? 0) + 1;
+    addTimedStacks(state, target, "burn", 1);
     target.stageThreeDot = true;
   }
   if (canReceiveDebuff(target) && actualDamage > 0 && !died && attacker.id === "gold-king")
-    target.burnStacks = (target.burnStacks ?? 0) + 1;
+    addTimedStacks(state, target, "burn", 1);
   if (actualDamage > 0 && attacker.stageThreeKind === "bleed" && canReceiveDebuff(target)) {
     applyBleed(state, attacker, target, 1, "stage-three");
     target.stageThreeDot = true;
@@ -1396,7 +1706,8 @@ export function executeAttack(state, attacker, target, random = Math.random, att
   enforceDebuffImmunity(target);
   return {
     type: "attack", attackerId: attacker.id, targetId: target.id, damage, dodged, teacherBuffs, sealedHeadTrueDamage,
-    hit: !dodged, dodgeChance, critical, critChance, skilled: Boolean(skill),
+    hit: !dodged, dodgeChance, critical, critChance, skilled: Boolean(skill), blackFlash, blackFlashHits: target.blackFlashHits ?? 0,
+    ...(sukunaDomainAttack ? { sukunaDomainAttack: true, trueDamage: true } : {}),
     attackKind: directDamageSkill ? "skill" : "normal",
     attackType: skill?.attackType || attacker.attackType || "melee",
     skillId: skill?.id ?? null, skillLevel: skill?.level ?? null,
@@ -1798,16 +2109,22 @@ function resolveTrialRoundEnd(state) {
       const died = handleDeath(unit);
       const bleedHeals = [];
       if (effect === "流血" && before > unit.currentHp) {
-        const totalStacks = unit.bleedStacks;
+        const actualLoss = before - unit.currentHp;
+        const sukuna = state.characters.find((entry) => sukunaDomainActive(state, entry) &&
+          livingUnit(entry) && entry.team !== unit.team);
         const bySource = new Map();
-        for (const batch of unit.bleedBatches) if (batch.sourceId)
+        for (const batch of unit.bleedBatches) if (batch.sourceId && batch.sourceId !== sukuna?.id)
           bySource.set(batch.sourceId, (bySource.get(batch.sourceId) ?? 0) + batch.stacks);
         for (const [sourceId, sourceStacks] of bySource) {
-          const source = state.characters.find((entry) => entry.id === sourceId && entry.alive && entry.currentHp > 0);
+          const source = state.characters.find((entry) => entry.id === sourceId && livingUnit(entry));
           if (!source) continue;
-          const portion = Math.floor((before - unit.currentHp) * sourceStacks / totalStacks);
+          const portion = Math.floor(actualLoss * sourceStacks / stacks);
           const healed = applyBattleHeal(source, Math.floor(portion * .4));
           if (healed) bleedHeals.push({ sourceId, healed, hpAfter: source.currentHp });
+        }
+        if (sukuna) {
+          const healed = applyBattleHeal(sukuna, actualLoss);
+          if (healed) bleedHeals.push({ sourceId: sukuna.id, healed, hpAfter: sukuna.currentHp, domainDrain: true });
         }
       }
       events.push({ type: "trial-dot", targetId: unit.id, round: state.round, name: effect,
@@ -1842,8 +2159,8 @@ function resolveTrialRoundEnd(state) {
 
 function resolveGoldGourd(state, attacker, target, skill) {
   if (!target?.alive || target.currentHp <= 0) return null;
-  const stacksApplied = skill.stacks + 1; // The direct hit also applies Gold King's passive burn.
-  target.burnStacks = (target.burnStacks ?? 0) + stacksApplied;
+  const stacksApplied = canReceiveDebuff(target) ? skill.stacks + 1 : 0; // The hit includes Gold King's passive burn.
+  addTimedStacks(state, target, "burn", stacksApplied);
   const stunnedBurn = Boolean(target.stunNextAction || target.stunnedThisRound === state.round);
   const requested = Math.max(1, Math.floor(target.maxHp * TRIAL_RULES.burnFractionPerStack * target.burnStacks * (stunnedBurn ? 2 : 1)));
   const before = target.currentHp;
@@ -2029,7 +2346,11 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
   while (!outcome) {
     if (!resumeSameRound) state.round += 1;
     resumeSameRound = false;
-    for (const unit of state.characters) enforceDebuffImmunity(unit);
+    for (const unit of state.characters) {
+      enforceDebuffImmunity(unit);
+      expireTimedStacks(state, unit, events);
+    }
+    advanceAncientChallenge(state);
     if (state.round === 6) for (const unit of state.characters.filter((entry) => entry.sealedCardPowerActive)) {
       unit.atk -= unit.sealedCardAttackBonus;
       unit.def -= unit.sealedCardDefenseBonus;
@@ -2085,6 +2406,8 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
         hakari.hakariTrueDamage = roll === 6;
         if (roll >= 3) {
           hakari.bleedBatches = [];
+          hakari.burnBatches = [];
+          hakari.poisonBatches = [];
           for (const field of ["bleedStacks", "burnStacks", "poisonStacks", "gravityStacks", "gravityHealProgress", "bulletHoleStacks", "gunDevilBleedStacks", "nightGuyBurnStacks"])
             hakari[field] = 0;
           hakari.suffocating = false;
@@ -2192,6 +2515,33 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
       const attacker = state.characters.find((c) => c.id === orderedActor.id);
       if (!attacker?.alive || attacker.currentHp <= 0) continue;
       syncNineTailsPassive(attacker, state);
+      if (isMahoraga(attacker)) continue;
+      if (advanceRumblingUnit(state, attacker)) {
+        outcome = isBattleOver(state);
+        if (outcome) break;
+        continue;
+      }
+      if (attacker.ancientStunActions > 0) {
+        attacker.ancientStunActions -= 1;
+        attacker.stunnedThisRound = state.round;
+        events.push({ type: "trial-control-skip", targetId: attacker.id, round: state.round, reason: "眩晕" });
+        continue;
+      }
+      if (attacker.founderGrab) continue;
+      if (attacker.founderActive && (attacker.founderNextGrabRound ?? 0) <= state.round &&
+          (attacker.silencedThroughRound ?? 0) < state.round && (attacker.frozenThroughRound ?? 0) < state.round &&
+          !attacker.stunNextAction && !attacker.founderGrab) {
+        const candidates = state.characters.filter((unit) => unit.team !== attacker.team && livingUnit(unit));
+        const target = candidates[Math.min(candidates.length - 1, Math.floor(random() * candidates.length))];
+        if (target) {
+          attacker.founderGrab = { targetId: target.id, hits: 0, resolveRound: state.round + 4 };
+          attacker.ancientStunActions = 3;
+          if (canReceiveDebuff(target)) target.ancientStunActions = Math.max(target.ancientStunActions ?? 0, 3);
+          emitAncient(state, "ancient-grab", attacker, { targetId: target.id, animation: "charge", label: "始祖尤弥尔抓住目标" });
+          continue;
+        }
+      }
+      if (attacker.founderActive) continue;
       if (attacker.heavenlyRestPending) {
         attacker.heavenlyRestPending = false;
         events.push({ type: "heavenly-rest", attackerId: attacker.id, round: state.round });
@@ -2259,18 +2609,21 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
       }
       if (selectedSkill?.id === "swamp-poison-flask") {
         const targets = state.characters.filter((unit) => unit.team !== attacker.team && unit.alive && unit.currentHp > 0);
+        const heals = [];
         for (const target of targets) if (canReceiveDebuff(target)) {
-          const previous = target.poisonStacks ?? 0;
-          target.poisonStacks = previous + selectedSkill.stacks;
-          if (attacker.stageFourVariant && Math.floor(target.poisonStacks / 5) > Math.floor(previous / 5)) {
+          addTimedStacks(state, target, "poison", selectedSkill.stacks);
+          const applied = (attacker.swampPoisonApplied ??= Object.create(null));
+          const alreadyApplied = applied[target.id] ?? 0;
+          applied[target.id] = alreadyApplied + selectedSkill.stacks;
+          if (attacker.stageFourVariant && Math.floor(applied[target.id] / 5) > Math.floor(alreadyApplied / 5)) {
             const healed = applyBattleHeal(attacker, Math.floor(attacker.maxHp * .2));
-            if (healed) events.push({ type: "stage4-swamp-heal", round: state.round,
+            if (healed) heals.push({ type: "stage4-swamp-heal", round: state.round,
               attackerId: attacker.id, amount: healed, hpAfter: attacker.currentHp, targetId: target.id });
           }
         }
         events.push({ type: "swamp-poison", round: state.round, attackerId: attacker.id,
           skillId: selectedSkill.id, skillName: selectedSkill.name,
-          targets: targets.map((unit) => ({ id: unit.id, stacks: unit.poisonStacks })) });
+          targets: targets.map((unit) => ({ id: unit.id, stacks: unit.poisonStacks })) }, ...heals);
         continue;
       }
       if (selectedSkill?.id === "noi-heal") {
@@ -2367,7 +2720,7 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
       const target = skill?.lowestDefenseTarget
         ? state.characters.filter((unit) => unit.team !== attacker.team && unit.alive && unit.currentHp > 0)
           .sort((a, b) => combatDefense(a, state.round) - combatDefense(b, state.round) || a.rosterOrder - b.rosterOrder)[0]
-        : skill?.id === "odin-gungnir"
+        : ["odin-gungnir", "sukuna-open"].includes(skill?.id)
         ? (() => { const candidates = state.characters.filter((unit) => unit.team !== attacker.team && unit.alive && unit.currentHp > 0);
           return candidates[Math.floor(Math.min(.999999999999, Math.max(0, Number(random()) || 0)) * candidates.length)]; })()
         : chooseTarget(state, attacker, random);
@@ -2385,7 +2738,7 @@ export function simulateBattle(config = CHARACTER_DATA, random = Math.random, op
         attacker.giantRasenganCasts += 1;
         if (attacker.giantRasenganCasts % skill.burstEveryCasts === 0) skill = { ...skill, chakraBurst: true };
       }
-      const allTargets = (attacker.id === YORU.id && !skill) || gilgameshCast === 2 || skill?.targetRule === "all_living" ||
+      const allTargets = (skill?.id === "sukuna-open" && sukunaDomainActive(state, attacker)) || (attacker.id === YORU.id && !skill) || gilgameshCast === 2 || skill?.targetRule === "all_living" ||
         (attacker.trialPassive === "heracles" && !skill) ||
         (skill?.id === "boros-meteor-burst" && skillCastNumber % 2 === 0);
       const targets = allTargets

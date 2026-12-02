@@ -161,7 +161,7 @@ test("one continuous battle carries bullet holes into Yoru and absorbs partner s
   assert.equal(phases[0].partnerId, campaign.partyIds[1]);
   assert.deepEqual(phases[0].absorbed, { maxHp: 2800, atk: 280, def: 70, spd: 112 });
   assert.deepEqual([phases[0].yoru.maxHp, phases[0].yoru.atk, phases[0].yoru.def, phases[0].yoru.spd],
-    [YORU.hp + 2800, YORU.atk + 280, YORU.def + 70, YORU.spd + 112]);
+    [Math.floor((YORU.hp + 2800) * .8), YORU.atk + 280, YORU.def + 70, YORU.spd + 112]);
   assert.ok(result.events.findIndex((event) => event.type === "hidden-boss-phase") >
     result.events.findIndex((event) => event.type === "attack" && event.targetId === GUN_DEVIL.id && event.targetDied));
   assert.ok(result.events.some((event) => event.bulletHoleStacks > 0));
@@ -183,7 +183,7 @@ test("one continuous battle carries bullet holes into Yoru and absorbs partner s
   const player = result.finalCharacters.find((unit) => unit.id === campaign.playerId);
   assert.equal(finishBattle(campaign, result.outcome, player.currentHp, result.events, result.finalCharacters).status, "settlement");
   assert.equal(campaign.partyStates[campaign.partyIds[1]].currentHp, partnerHp);
-  assert.equal(campaign.lastEssenceReward.amount, 20);
+  assert.equal(campaign.lastEssenceReward.amount, 15);
   assert.equal(campaign.essenceHistory.filter((entry) => entry.reason === "hidden_boss").length, 1);
   assert.equal(campaign.pendingApocalypseReward, true);
   assert.equal(claimApocalypseReward(campaign, campaign.playerId).level, 1);

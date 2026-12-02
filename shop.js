@@ -1,7 +1,7 @@
 import { createSeededRandom } from "./routeMap.js";
 import { GIANT_SPINAL_FLUID, GUN_DEVIL_FRAGMENT, TREASURE_DATA } from "./skills.js";
 import { applyPassiveBookStats, applyRockLeeWeight, grantAdventureSpecialReward, grantEliteSukunaFinger, grantGiantSpinalFluid, grantGunDevilFragment, grantQuinque, learnActiveSkill, previewGrowingDrop, upgradePassiveSkill } from "./progression.js";
-import { MAX_PARTY_MEMBERS, recruitPartyMember } from "./partyRecruitment.js";
+import { ownsPartyTreasure, partyCapacity, recruitPartyMember } from "./partyRecruitment.js";
 import { SHOP_RULES } from "./shopConfig.js";
 import { activateSealedCard } from "./sealedCard.js";
 
@@ -11,6 +11,8 @@ export const SHOP_TREASURES = Object.freeze({ ...TREASURE_DATA,
 
 export function essenceRewardForBattle(battle) {
   if (!battle) return { amount: 0, reason: "unconfigured" };
+  if (battle.ancientChallenge || battle.hiddenGuy || battle.hiddenArima || battle.hiddenBoss)
+    return { amount: 15, reason: battle.ancientChallenge ?? (battle.hiddenGuy ? "night_guy" : battle.hiddenArima ? "arima" : "hidden_boss") };
   const special = battle.enemies?.find((id) => Object.hasOwn(SHOP_RULES.specialEssence, id));
   if (special) return { amount: SHOP_RULES.specialEssence[special], reason: special };
   if (battle.type === "event") return { amount: 0, reason: `unconfigured:${battle.enemies?.join(",") ?? battle.id}` };
@@ -32,10 +34,24 @@ function runShopPrice(item, category, campaign) {
 const VIP_RULES = Object.freeze({ vip_card: { multiplier: .7, purchases: 3, shops: 2 },
   premium_vip_card: { multiplier: .5, purchases: 5, shops: 4 } });
 
+export function getVipCards(campaign) {
+  if (!campaign) return [];
+  if (!campaign.shopDiscounts && VIP_RULES[campaign.shopDiscount?.type])
+    campaign.shopDiscounts = { [campaign.shopDiscount.type]: campaign.shopDiscount };
+  return Object.values(campaign.shopDiscounts ?? {}).filter((card) => VIP_RULES[card.type]);
+}
+
+export function expireUnownedVipCard(campaign, itemId) {
+  for (const card of getVipCards(campaign))
+    if (card.type === itemId && !ownsPartyTreasure(campaign, itemId)) card.expired = true;
+}
+
 export function activateVipCard(campaign, itemId) {
   const rule = VIP_RULES[itemId];
   if (!campaign || !rule) return false;
-  campaign.shopDiscount = { type: itemId, multiplier: rule.multiplier, usedPurchases: 0,
+  getVipCards(campaign);
+  campaign.shopDiscounts ??= {};
+  campaign.shopDiscount = campaign.shopDiscounts[itemId] = { type: itemId, multiplier: rule.multiplier, usedPurchases: 0,
     enteredShops: 0, acquiredShopId: campaign.status === "shop" ? campaign.activeShop?.nodeId : null,
     countedShopIds: [], expired: false };
   refreshShopPrices(campaign);
@@ -43,8 +59,9 @@ export function activateVipCard(campaign, itemId) {
 }
 
 export function registerShopEntry(campaign, nodeId) {
-  const vip = campaign?.shopDiscount;
-  if (vip && !vip.expired && nodeId !== vip.acquiredShopId && !vip.countedShopIds.includes(nodeId)) {
+  for (const vip of getVipCards(campaign).filter((card) => !card.expired &&
+    nodeId !== card.acquiredShopId && !(card.countedShopIds ?? []).includes(nodeId))) {
+    vip.countedShopIds ??= [];
     vip.countedShopIds.push(nodeId);
     vip.enteredShops += 1;
     if (vip.enteredShops >= VIP_RULES[vip.type].shops) vip.expired = true;
@@ -57,9 +74,10 @@ export function registerShopEntry(campaign, nodeId) {
 function activeDiscount(campaign) {
   const ticket = campaign?.vipTrialTicket;
   if (ticket && !ticket.used && ticket.shopId === campaign?.activeShop?.nodeId) return { kind: "ticket", multiplier: .6 };
-  const vip = campaign?.shopDiscount;
-  if (vip && VIP_RULES[vip.type]) vip.multiplier = VIP_RULES[vip.type].multiplier;
-  return vip && !vip.expired ? { kind: "card", multiplier: vip.multiplier } : { kind: null, multiplier: 1 };
+  const cards = getVipCards(campaign).filter((card) => !card.expired);
+  for (const card of cards) card.multiplier = VIP_RULES[card.type].multiplier;
+  const discountPercent = cards.reduce((percent, card) => percent * Math.round(card.multiplier * 100) / 100, 100);
+  return { kind: cards.length ? "card" : null, cards, multiplier: discountPercent / 100 };
 }
 
 export function refreshShopPrices(campaign) {
@@ -99,7 +117,7 @@ export function generateShopInventory(seed, stageId, options = {}) {
         : category.ids.map((id) => SHOP_TREASURES[id]).filter((item) => item &&
           (!["common", "rare", "legendary"].includes(category.id) || item.grade === category.id ||
             category.id === "legendary" && item.grade === "superlegendary")))
-        .filter((item) => !selectedIds.has(item.id) && !(item.id === "prison_realm" && options.prisonRealmUnavailable) &&
+        .filter((item) => !selectedIds.has(item.id) && !options.ownedUniqueIds?.includes(item.id) && !(item.id === "prison_realm" && options.prisonRealmUnavailable) &&
           !(item.id === "sealed_head" && !options.sealedHeadUnlocked) &&
           !(item.id === "mystery_card" && options.mysteryCardOwned) &&
           !(item.id === "sealed_head" && options.sealedHeadOwned) &&
@@ -134,8 +152,9 @@ export function previewShopItem(campaign, slot, recipientId = campaign?.playerId
   if (!slot || !member) return null;
   const item = SHOP_TREASURES[slot.itemId];
   const count = member.permanentEffects?.filter((effect) => effect.id === slot.itemId).length ?? 0;
-  const alreadyOwned = slot.categoryId === "medicine" && (campaign.shopMedicines ?? [])
-    .some((effect) => effect.recipientId === recipientId && effect.id === slot.itemId && effect.battlesLeft > 0);
+  const alreadyOwned = item?.unique && ownsPartyTreasure(campaign, item.id) ||
+    slot.categoryId === "medicine" && (campaign.shopMedicines ?? [])
+      .some((effect) => effect.recipientId === recipientId && effect.id === slot.itemId && effect.battlesLeft > 0);
   const growth = GROWING_SHOP_IDS.has(slot.itemId) ? previewGrowingDrop(member, slot.itemId, 1) : null;
   return { ...slot, ownedCount: count, alreadyOwned,
     recipientIneligible: slot.itemId === "heavenly_restriction_book" && recipientId === "tang", recipientId,
@@ -184,9 +203,10 @@ export function buyShopItem(campaign, index, recipientId = campaign?.playerId, r
   refreshShopPrices(campaign);
   const slot = campaign.activeShop.slots[index];
   const member = campaign.partyStates?.[recipientId];
-  if (!slot?.available || slot.purchased || !member || !campaign.partyIds.includes(recipientId) ||
+  if (!slot?.available || slot.purchased || !member ||
+      (SHOP_TREASURES[slot.itemId]?.unique && ownsPartyTreasure(campaign, slot.itemId)) || !campaign.partyIds.includes(recipientId) ||
       (slot.itemId === "prison_realm" && (campaign.partyIds.includes("gojo") ||
-        (campaign.partyIds.length >= MAX_PARTY_MEMBERS && (!replaceId || replaceId === campaign.playerId ||
+        (campaign.partyIds.length >= partyCapacity(campaign) && (!replaceId || replaceId === campaign.playerId ||
           replaceId === recipientId || !campaign.partyIds.includes(replaceId))))) ||
       (slot.itemId === "heavenly_restriction_book" && recipientId === "tang") ||
       (slot.itemId === "sealed_head" && (!campaign.sealedCard || campaign.sealedCard.headOwnerId)) ||
@@ -236,17 +256,15 @@ export function buyShopItem(campaign, index, recipientId = campaign?.playerId, r
     campaign.sealedCard.headOwnerId = recipientId;
     activateSealedCard(campaign);
   }
-  if (slot.itemId === "vip_card" || slot.itemId === "premium_vip_card") {
+  if (slot.itemId !== "prison_realm") {
     if (discount.kind === "ticket") campaign.vipTrialTicket.used = true;
-    activateVipCard(campaign, slot.itemId);
+    for (const vip of discount.cards ?? []) {
+      vip.usedPurchases += 1;
+      if (vip.usedPurchases >= VIP_RULES[vip.type].purchases) vip.expired = true;
+    }
   }
-  else if (discount.kind === "ticket") { campaign.vipTrialTicket.used = true; refreshShopPrices(campaign); }
-  else if (discount.kind === "card") {
-    const vip = campaign.shopDiscount;
-    vip.usedPurchases += 1;
-    if (vip.usedPurchases >= VIP_RULES[vip.type].purchases) vip.expired = true;
-    refreshShopPrices(campaign);
-  }
+  if (VIP_RULES[slot.itemId]) activateVipCard(campaign, slot.itemId);
+  else refreshShopPrices(campaign);
   const gains = slot.categoryId === "medicine" ? result.modifiers ?? {} :
     Object.fromEntries(["atk", "def", "maxHp"].filter((key) => result[key]).map((key) => [key, result[key]]));
   campaign.activeShop.purchases.push({ index, itemId: slot.itemId, recipientId, price: chargedPrice,

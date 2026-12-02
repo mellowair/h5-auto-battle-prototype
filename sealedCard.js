@@ -1,8 +1,8 @@
 import { TREASURE_DATA } from "./skills.js";
 
-// The fourth source intentionally has no production mapping until its boss is specified.
 export const SEALED_LIMB_SOURCES = Object.freeze({
   night_guy: "夜凯", yoru: "战争恶魔·夜", arima: "有马贵将",
+  ymir: "始祖尤弥尔", sukuna: "两面宿傩",
 });
 
 export function activateSealedCard(campaign) {
@@ -21,7 +21,7 @@ export function activateSealedCard(campaign) {
 
 export function grantSealedLimb(campaign, sourceKey) {
   const collection = campaign?.sealedCard;
-  if (!collection || !Object.hasOwn(SEALED_LIMB_SOURCES, sourceKey) || collection.limbs.includes(sourceKey)) return false;
+  if (!collection || collection.limbs.length >= 4 || !Object.hasOwn(SEALED_LIMB_SOURCES, sourceKey) || collection.limbs.includes(sourceKey)) return false;
   const wearer = campaign.partyStates?.[collection.cardOwnerId];
   if (!wearer) return false;
   collection.limbs.push(sourceKey);

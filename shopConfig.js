@@ -7,8 +7,8 @@ export const SHOP_RULES = Object.freeze({
   categories: Object.freeze([
     { id: "common", weight: 30, price: 15, ids: ["magic_conch", "odm_gear", "universal_capsule", "rock_lee_weights", "drip_coffee", "vip_card", "ninja_footwear"] },
     { id: "medicine", weight: 30, price: null, ids: [] },
-    { id: "rare", weight: 10, price: 20, ids: ["sukuna_finger", "gun_devil_fragment", "giant_spinal_fluid", "piggy_bank"] },
-    { id: "legendary", weight: 10, price: 40, ids: ["angel_breath", "stone_mask", "nichirin_blade", "dragon_radar", "hogyoku_fragment", "shikon_fragment", "quinque_crit", "quinque_guard", "premium_vip_card", "white_spirit_blessing", "oni_hammer", "prison_realm", "mystery_card", "sealed_head"] },
+    { id: "rare", weight: 10, price: 20, ids: ["sukuna_finger", "gun_devil_fragment", "giant_spinal_fluid", "piggy_bank", "moonlight_box"] },
+    { id: "legendary", weight: 10, price: 40, ids: ["angel_breath", "stone_mask", "nichirin_blade", "dragon_radar", "hogyoku_fragment", "shikon_fragment", "quinque_crit", "quinque_guard", "premium_vip_card", "white_spirit_blessing", "oni_hammer", "prison_realm", "mystery_card", "sealed_head", "crown"] },
     { id: "book", weight: 20, price: 40, ids: [] },
   ]),
   // A future medicine has {id,name,image,description,battles:1|2,modifiers,stackable}.

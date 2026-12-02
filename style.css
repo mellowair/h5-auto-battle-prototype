@@ -305,7 +305,8 @@ h1 { margin: 0; color: var(--navy); font-size: 18px; line-height: 1.12; font-wei
 @keyframes gamble-coin-land { from { transform: scale(1.18); } to { transform: scale(1); } }
 @keyframes cannot-act-pulse { from { opacity: .75; } to { opacity: 1; } }
 .fighter[data-team="enemy"][data-controlled-by-makima="true"] .sprite-visual { transform: scaleX(-1); }
-.fighter[data-character="gun-devil-ally"][data-team="ally"] .sprite-visual { transform: scaleX(-1); }
+.fighter[data-character="gun-devil-ally"][data-team="ally"] .sprite-visual,
+.fighter[data-character="mahoraga-ally"][data-team="ally"] .sprite-visual { transform: scaleX(-1); }
 .fighter[data-character="falling-devil"] .sprite-visual { transform: scaleX(-1); }
 .fighter[data-character="darkness-devil"][data-team="enemy"] .sprite-visual { transform: scaleX(-1); }
 .fighter[data-character="hakari"][data-team="enemy"] .sprite-visual { transform: scaleX(-1); }
@@ -650,7 +651,7 @@ h2 { margin: 0; color: #3a455c; font-size: 11px; font-weight: 900; }
 @keyframes idle-bob { 0%,100% { translate: 0 0; } 50% { translate: 0 -1.5px; } }
 @keyframes run-dust { 0% { opacity: .78; transform: translate(0,0) scale(.68); } 100% { opacity: 0; transform: translate(-8px,-5px) scale(1.08); } }
 @keyframes stun-star-pop { 18%,82% { opacity: 1; transform: rotate(15deg); } }
-@keyframes melee-rush { 0% { translate: 0 0; } 38%,60% { translate: var(--melee-x, 44px) 0; } 100% { translate: 0 0; } }
+@keyframes melee-rush { 0% { translate: 0 0; } 38%,60% { translate: var(--melee-x, 44px) var(--melee-y, 0px); } 100% { translate: 0 0; } }
 @keyframes melee-approach { from { translate: 0 0; } to { translate: var(--melee-x, 44px) 0; } }
 @keyframes melee-return { from { translate: var(--melee-x, 44px) 0; } to { translate: 0 0; } }
 @keyframes elite-run-away { to { translate: 115vw 0; opacity: 0; } }
@@ -978,4 +979,99 @@ h2 { margin: 0; color: #3a455c; font-size: 11px; font-weight: 900; }
   .arena.ally-duo .fighter[data-team="ally"].fighter-partner[data-row="back"] { left: 12%; }
   .arena.ally-duo.ally-mixed-rows .fighter[data-team="ally"][data-row="back"] { left: 0; }
   .arena.ally-duo.ally-mixed-rows .fighter[data-team="ally"][data-row="front"] { left: 34%; }
+}
+
+.battle-screen.ancient-battle .arena {
+  background-position: center;
+  background-size: cover;
+  container-type: size;
+}
+.battle-screen.ancient-battle .fighter[data-team="enemy"][data-visual="ymir"] .sprite-visual,
+.battle-screen.ancient-battle .fighter[data-team="enemy"][data-visual="rumbling-titan"] .sprite-visual {
+  transform: scaleX(-1);
+}
+.battle-screen.ancient-battle .fighter[data-team="enemy"][data-visual="rumbling-titan"] {
+  left: calc(var(--rumbling-lane, 70%) - 45px);
+  scale: 1;
+  z-index: 2;
+}
+.battle-screen.ancient-battle .fighter[data-team="enemy"][data-visual="rumbling-titan"] .sprite-visual {
+  --visual-frame-width: min(88cqh, 94cqw) !important;
+  --visual-frame-height: calc(88cqh - 35px) !important;
+  scale: 1;
+}
+.ancient-slash-projectile {
+  position: absolute;
+  z-index: 18;
+  width: clamp(105px, 30%, 210px);
+  height: auto;
+  transform: scaleX(var(--slash-facing, 1));
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.battle-screen.ancient-battle .fighter .sprite-visual {
+  translate: calc(var(--visual-offset-x, 0px) + var(--visual-action-offset-x, 0px) - var(--rumbling-step, 0px))
+    calc(0px - var(--visual-offset-y, 0px) - var(--visual-stage-foot-offset-y, 0px) - var(--visual-action-offset-y, 0px));
+  transition: translate 220ms ease;
+}
+.battle-screen.ancient-battle .fighter[data-team="ally"] .sprite-visual {
+  translate: calc(var(--visual-offset-x, 0px) + var(--visual-action-offset-x, 0px) + var(--rumbling-step, 0px))
+    calc(0px - var(--visual-offset-y, 0px) - var(--visual-stage-foot-offset-y, 0px) - var(--visual-action-offset-y, 0px));
+}
+.battle-screen.ancient-battle .fighter[data-visual="founder-ymir"] { left: calc(92% - 45px); z-index: 3; }
+.battle-screen.ancient-battle .fighter.is-founder-grabbing {
+  translate: var(--founder-grab-x, 0px) var(--founder-grab-y, 0px);
+  z-index: 8;
+}
+.fighter.is-held-by-founder .sprite-visual { top: auto; bottom: 18px; }
+.fighter[data-character="sukuna"].is-melee-returning .sprite-action-frame {
+  transform: scaleX(-1) scale(var(--action-frame-scale, 1));
+}
+.mahoraga-adapt-effect {
+  position: absolute;
+  z-index: 4;
+  inset: -9% -9% auto;
+  width: 118%;
+  height: 118%;
+  object-fit: contain;
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+.fighter.is-dead .mahoraga-adapt-effect { display: none; }
+.sukuna-domain-ambience {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.sukuna-domain-ambience img {
+  position: absolute;
+  left: 28%;
+  top: 57%;
+  width: min(57%, 400px);
+  translate: -50% -50%;
+  image-rendering: pixelated;
+  animation: sukuna-domain-burst 1.25s ease-out infinite;
+}
+.sukuna-domain-ambience img + img {
+  left: 63%;
+  top: 41%;
+  width: min(55%, 360px);
+  animation-delay: -.625s;
+}
+@keyframes sukuna-domain-burst {
+  0%, 100% { opacity: .24; scale: .83; }
+  18% { opacity: .68; scale: 1; }
+  55% { opacity: .2; scale: 1.14; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sukuna-domain-ambience img { animation: none; opacity: .32; }
+}
+.sukuna-domain-impact {
+  position: absolute;
+  z-index: 16;
+  width: clamp(140px, 46%, 260px);
+  translate: -50% -50%;
+  pointer-events: none;
+  image-rendering: pixelated;
 }

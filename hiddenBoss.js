@@ -3,7 +3,7 @@ const asset = (name) => `assets/hidden-boss/${name}.png`;
 
 export const HIDDEN_BOSS_RULES = Object.freeze({
   fragmentGoal: 4,
-  rewardEssence: 20,
+  rewardEssence: 15,
   entryHealFraction: 1,
   firstSkillPhaseRound: 2,
   skillEveryRounds: 2,

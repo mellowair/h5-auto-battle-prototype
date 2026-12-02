@@ -3,12 +3,22 @@ import { createRunCharacterState } from "./progression.js";
 
 export const MAX_PARTY_MEMBERS = 3;
 
+export function ownsPartyTreasure(campaign, treasureId) {
+  return Object.values(campaign?.partyStates ?? {}).some((member) =>
+    member.permanentEffects?.some((effect) => effect.id === treasureId));
+}
+
+export function partyCapacity(campaign) {
+  return MAX_PARTY_MEMBERS + Number(ownsPartyTreasure(campaign, "crown"));
+}
+
 export function migrateLegacyParty(campaign) {
-  if (!campaign?.partyIds || campaign.partyIds.length <= MAX_PARTY_MEMBERS) return false;
-  const excess = campaign.partyIds.slice(MAX_PARTY_MEMBERS);
+  const limit = partyCapacity(campaign);
+  if (!campaign?.partyIds || campaign.partyIds.length <= limit) return false;
+  const excess = campaign.partyIds.slice(limit);
   const incomingId = excess.at(-1);
   (campaign.reservePartyIds ??= []).push(...excess.slice(0, -1));
-  campaign.partyIds = campaign.partyIds.slice(0, MAX_PARTY_MEMBERS);
+  campaign.partyIds = campaign.partyIds.slice(0, limit);
   campaign.pendingRecruitment = { characterId: incomingId, sourceId: "legacy-four-member-save",
     resumeStatus: campaign.status };
   campaign.status = "party_replacement";
@@ -20,7 +30,7 @@ export function recruitPartyMember(campaign, characterId, sourceId, replaceId = 
   if (!campaign?.partyIds || campaign.partyIds.includes(characterId)) return false;
   const template = RECRUIT_CHARACTERS.find((character) => character.id === characterId);
   if (!template) return false;
-  const full = campaign.partyIds.length >= MAX_PARTY_MEMBERS;
+  const full = campaign.partyIds.length >= partyCapacity(campaign);
   if (full && (!replaceId || replaceId === campaign.playerId || !campaign.partyIds.includes(replaceId))) return false;
   if (!full && replaceId) return false;
   const state = campaign.partyStates[characterId] ?? createRunCharacterState(template);
