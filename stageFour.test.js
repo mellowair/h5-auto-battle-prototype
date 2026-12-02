@@ -65,7 +65,7 @@ test("stage four groups duo encounters and isolates its panel overrides", () => 
   assert.equal(encounter.enemyBaseStats["gold-king"].hp, 4200);
   assert.equal(encounter.enemyBaseStats["silver-king"].hp, 3800);
   assert.equal(ELITE_ENEMY_DATA.find((unit) => unit.id === "gold-king").hp, 2700);
-  assert.deepEqual([STAGE_FOUR_BOSS.hp, STAGE_FOUR_BOSS.atk, STAGE_FOUR_BOSS.def, STAGE_FOUR_BOSS.spd], [9999, 999, 555, 444]);
+  assert.deepEqual([STAGE_FOUR_BOSS.hp, STAGE_FOUR_BOSS.atk, STAGE_FOUR_BOSS.def, STAGE_FOUR_BOSS.spd], [9999, 999, 444, 444]);
   assert.equal(encounter.enemyBaseStats["gold-king"].def, 240);
   assert.equal(encounter.enemyBaseStats["silver-king"].def, 210);
   assert.ok(existsSync(new URL("./assets/stage4-background.png", import.meta.url)));
@@ -286,13 +286,17 @@ test("Darkness Devil uses five full rounds per phase and vanishing replaces its 
   assert.equal(STAGE_FOUR_BOSS.attackType, "ranged");
   assert.equal(skill.attackType, "ranged");
   const result = simulateBattle([
-    { id: "hero", team: "ally", row: "front", hp: 50000, atk: 12000, def: 1000, spd: 10,
+    { id: "hero", team: "ally", row: "front", hp: 50000, atk: 5500, def: 1000, spd: 10,
       critChance: 0, unavoidableAttack: true },
     { ...STAGE_FOUR_BOSS, skills: [skill], skill, critChance: 0 },
   ], () => .99);
   const phase = result.events.filter((event) => event.type === "darkness-phase");
-  assert.deepEqual(phase.slice(0, 2).map((event) => [event.round, event.active, event.atk]),
-    [[1, false, 749], [5, true, 1498]]);
+  assert.deepEqual(phase.slice(0, 3).map((event) => [event.round, event.active, event.atk]),
+    [[1, false, 749], [5, true, 1498], [10, false, 749]]);
+  const hits = result.events.filter((event) => event.type === "attack" && event.targetId === STAGE_FOUR_BOSS.id);
+  assert.deepEqual(hits.filter((event) => [1, 4, 5, 9, 10].includes(event.round))
+    .map((event) => [event.round, event.damage, event.actualDamage]),
+  [[1, 1213, 1213], [4, 1213, 1213], [5, 1011, 1011], [9, 1011, 1011], [10, 1213, 1213]]);
   assert.ok(result.events.some((event) => event.type === "darkness-vanish" && event.round === 5));
   assert.ok(!result.events.some((event) => event.type === "attack" && event.attackerId === STAGE_FOUR_BOSS.id));
   const skillResult = simulateBattle([

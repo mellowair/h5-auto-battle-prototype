@@ -271,7 +271,7 @@ test("Arima and Yoru failures each consume only their own hidden challenge", () 
 
 test("Darkness Devil new panel and vanishing heal use 25 percent of missing HP", () => {
   assert.deepEqual([STAGE_FOUR_BOSS.hp, STAGE_FOUR_BOSS.atk, STAGE_FOUR_BOSS.def, STAGE_FOUR_BOSS.spd],
-    [9999, 999, 555, 444]);
+    [9999, 999, 444, 444]);
   const skill = { ...SKILL_DATA["darkness-sever"], ...SKILL_DATA["darkness-sever"].levels[1], level: 1 };
   const result = simulateBattle([
     { id: "hero", team: "ally", row: "front", hp: 90000, atk: 25000, def: 900, spd: 10, critChance: 0 },

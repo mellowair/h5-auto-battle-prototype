@@ -1448,8 +1448,11 @@ function renderAllyStatusIcons() {
       image: ANCIENT_UNITS.sukuna.asset, tone: "debuff", description: "每次降低当前 DEF 的 5%，持续至战斗结束。" });
     if (unit.sukunaDomainVisible) statuses.push({ id: "sukuna-domain", name: "宿傩领域",
       image: unit.asset, tone: "buff", description: "ATK +400 并免疫伤害，对已有减益的目标造成 1.3 倍伤害，并吸取敌方实际流血伤害的 100% 恢复自身 HP。技能「开！」对全体造成真实伤害，并施加 3 层灼烧。" });
-    if (unit.darknessPhaseActive) statuses.push({ id: "darkness-phase", name: "黑暗再临",
-      image: unit.asset, tone: "buff", description: "暗之恶魔 ATK 为基础值的 150%；白昼为基础值的 75%。我方不能使用主动技能。" });
+    if (unit.id === "darkness-devil") statuses.push({ id: "darkness-phase",
+      name: unit.darknessPhaseActive ? "黑暗再临" : "白昼 · 易伤", image: unit.asset,
+      tone: unit.darknessPhaseActive ? "buff" : "debuff", description: unit.darknessPhaseActive
+        ? "暗之恶魔 ATK 为基础值的 150%，我方不能使用主动技能。"
+        : "暗之恶魔 ATK 为基础值的 75%，受到的伤害增加 20%。" });
     if (unit.darknessVanish) statuses.push({ id: "darkness-vanish", name: "暗魔·虚化",
       image: "assets/stage4-darkness/vanish.png", tone: "debuff",
       description: "暗之恶魔保持虚化姿势；普通攻击与技能闪避率均增加 40 个百分点，直到下一次攻击。" });
@@ -2678,7 +2681,7 @@ function playEvent(event, finish) {
       updateHealth(target);
     }
     const messages = {
-      "darkness-phase": event.active ? "暗之恶魔进入黑暗再临：ATK 为基础值的 150%，我方主动技能暂时失效。" : event.initial ? "白昼降临：暗之恶魔 ATK 为基础值的 75%。" : "黑暗再临结束，暗之恶魔 ATK 为基础值的 75%，主动技能恢复。",
+      "darkness-phase": event.active ? "暗之恶魔进入黑暗再临：ATK 为基础值的 150%，我方主动技能暂时失效。" : event.initial ? "白昼降临：暗之恶魔 ATK 为基础值的 75%，受到的伤害增加 20%。" : "黑暗再临结束，暗之恶魔 ATK 为基础值的 75%，受到的伤害增加 20%，主动技能恢复。",
       "darkness-vanish": `暗之恶魔虚化，闪避率 +40 个百分点${event.healed ? `，恢复 ${event.healed} HP` : ""}。`,
       "darkness-vanish-end": "暗之恶魔攻击，虚化消失。",
       "gojo-domain": `五条悟展开无量空处，恢复 ${event.restored} HP；其余单位眩晕一次。`,

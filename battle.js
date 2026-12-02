@@ -356,6 +356,8 @@ function applyTrialDamage(state, target, requested, kind = "attack", quinqueChec
   let amount = Math.max(0, Math.floor(requested));
   if (!amount || !target.alive) return { dealt: 0 };
   if (sukunaDomainActive(state, target)) return { dealt: 0, damageAdjusted: true, domainImmune: true };
+  if (target.daylightDamageMultiplier && !target.darknessPhaseActive)
+    amount = Math.floor(amount * target.daylightDamageMultiplier);
   if ((target.chakraClones ?? 0) > 10) amount = Math.floor(amount * .85);
   const makimaGuarded = target.id === "makima" && state.characters.some((unit) => unit.stageThreeMinion && unit.alive);
   if (makimaGuarded)
